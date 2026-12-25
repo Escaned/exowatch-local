@@ -1,0 +1,164 @@
+# ExoWatch Local — Plataforma de Detección de Exoplanetas (EXOTIC + AAVSO)
+
+Aplicación web local construida con **FastAPI** y frontend interactivo en español que reemplaza y mejora el flujo de trabajo de `EXOTIC_Standard (2).ipynb`, permitiendo:
+
+- **Procesamiento local de imágenes FITS** (`.fits`, `.fits.gz`, `.fit`) con el motor oficial **EXOTIC**.
+- **Importación de resultados de Google Colab** (carpetas `_output`) para revisarlos y prepararlos para AAVSO sin repetir el cálculo.
+- **Adaptación a actualizaciones periódicas del Colab** mediante aislamiento en un entorno Python 3.12 (`.venv-exotic`) y un analizador/sincronizador de archivos `.ipynb`.
+- **Plate-solving real contra Gaia DR3** para localizar automáticamente la estrella objetivo y hasta 5 estrellas de comparación oficiales de AAVSO VSP cuando las imágenes FITS no incluyen cabecera WCS.
+- **Visualización FITS de alto contraste** (estiramiento no lineal `asinh`, paleta `viridis` o gris y modal de zoom lightbox).
+- **Valoración humana obligatoria**: el envío a AAVSO permanece bloqueado (`HTTP 403`) hasta que el observador revise y apruebe explícitamente los resultados.
+- **Certificado de participación opcional (PNG)** con plantilla oficial de Exoplanet Watch (cacheada) o plantilla local de respaldo offline.
+- **Integración dual preparada para AAVSO**: configuración para **AAVSO REST API v2** (`Authorization: Token ...`) y empaquetado validado (`< 2 MB`) + subida asistida en navegador visible (**Playwright**) al portal **ExoSite**.
+
+---
+
+## Requisitos Previos
+
+- **Windows** (compatible también con Linux/macOS ajustando el script de arranque).
+- **uv** instalado (`https://docs.astral.sh/uv/`).
+- **Python 3.12+** para ambos entornos (`.venv` y `.venv-exotic`; `EXOTIC 4.3.2.dev266+` requiere **Python >= 3.12**).
+
+---
+
+## Instalación
+
+1. Abre PowerShell en la carpeta del proyecto y ejecuta el script de configuración de entornos:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts/setup_environments.ps1 -InstallPlaywrightBrowser
+   ```
+
+   - Para instalar solo la app web (por ejemplo, si por ahora vas a importar resultados de Google Colab), añade `-SkipExotic`:
+     ```powershell
+     powershell -ExecutionPolicy Bypass -File scripts/setup_environments.ps1 -SkipExotic -InstallPlaywrightBrowser
+     ```
+
+2. Opcional: revisa o edita `.env` (creado automáticamente a partir de `.env.example`) para añadir tu `AAVSO_PRIMARY_OBSCODE` y, si dispones de él, tu `AAVSO_API_TOKEN`. También puedes hacerlo desde la pestaña **Ajustes y Colab** de la interfaz.
+
+---
+
+## Ejecución
+
+Haz doble clic en `scripts\start_app.bat` o ejecuta desde terminal:
+
+```powershell
+scripts\start_app.bat
+```
+
+Después abre tu navegador en: **http://127.0.0.1:8000**
+
+---
+
+## Flujo de Trabajo en la Aplicación
+
+1. **1. Sesiones y FITS**
+   - Elige el modo de trabajo:
+     - **Procesar FITS locales (EXOTIC):** flujo completo desde tus imágenes crudas.
+     - **Importar carpeta `_output` de Google Colab:** salta el cálculo y va directo a valoración y envío a AAVSO.
+   - Usa **📁 Examinar...** para elegir la carpeta local con el selector nativo de Windows (`tkinter` en subproceso independiente + respaldo PowerShell).
+   - Opcionalmente selecciona el archivo **`readme.txt`** (o deja que la app lo lea sola de la carpeta) para autorrellenar **Exoplaneta** (añade automáticamente ` b` si solo viene el nombre de la estrella), **Telescopio**, **Observer Code** y **Fecha de observación (UT)**.
+   - Revisa las miniaturas de alto contraste (`asinh`, `viridis` o gris) y haz clic para ampliarlas antes de descartar.
+   - Las fotos desechadas se mueven a `Bad Images/` y se muestran oscurecidas con una **`✕ DESCARTADA`** roja.
+   - **Descartar/restaurar en bloque:** desactivado (recomendado) actúa solo sobre 1 foto; activado, *Descartar* quita esa foto y todas las anteriores, y *Restaurar* recupera esa y todas las posteriores.
+2. **2. Estrellas y Cartas**
+   - El campo **Exoplaneta** y la **Fecha de observación (YYYY-MM-DD)** se rellenan automáticamente desde la sesión/`readme.txt`.
+   - Al pulsar **Cargar Cartas AAVSO / NextFinder**, si aún no hay `RA/Dec` en la sesión, el backend consulta automáticamente el **NASA Exoplanet Archive** y normaliza el nombre de la estrella anfitriona (quitando la letra del planeta para AAVSO VSP).
+   - Haz **clic directo** sobre la estrella objetivo y las estrellas de comparación (con auto-centroide por flujo opcional), **o** activa el checkbox/botón **Autodetectar estrellas** (ejecuta plate-solving real contra **Gaia DR3** con caché local en `data/cache/` y prioriza comparaciones de AAVSO VSP).
+   - Pulsa **Guardar Coordenadas y Generar `inits.json`**.
+3. **3. Ejecutar EXOTIC**
+   - Comprueba automáticamente que haya al menos `5` imágenes FITS activas (ideal >20).
+   - Lanza `exotic -red inits.json -ov` dentro de `.venv-exotic` con registros en vivo y botón para cancelar.
+   - Solo marca la ejecución como `COMPLETED` si realmente se generó `AAVSO_*.txt` o `FinalLightCurve_*.png`.
+4. **4. Valoración y AAVSO**
+   - Inspecciona la curva de luz interactiva (leída de `AAVSO_*.txt`), `FinalLightCurve`, `FOV` y `Triangle`.
+   - Revisa las métricas y advertencias automáticas (ej. `#OBSCODE` válido).
+   - Marca la lista de comprobación y pulsa **Aprobar para AAVSO** (o **Rechazar** para mantener el envío bloqueado).
+   - Una vez aprobado, podrás:
+     - Generar/descargar el **paquete ZIP validado (`< 2 MB`, máx. 10 archivos)**.
+     - Abrir la **subida asistida con Playwright** en `https://app.aavso.org/exosite/submit`.
+     - Probar o ejecutar el adaptador **AAVSO REST API v2** (en modo `dry_run` por defecto).
+   - Opcionalmente genera y descarga el **Certificado de Participación (PNG)**.
+5. **Ajustes y Colab**
+   - Gestiona credenciales AAVSO (`Observer Code`, `API Token`, URLs y modo por defecto).
+   - Prueba la conexión contra AAVSO API v2.
+   - Sube nuevas versiones de `EXOTIC_Standard.ipynb` para detectar cambios de rama y actualizar `.venv-exotic` en un clic.
+
+---
+
+## Estructura del Proyecto
+
+```text
+EXOPLANETAS/
+├── EXOTIC_Standard (2).ipynb        # Cuaderno de referencia original
+├── README.md                        # Esta guía principal
+├── docs/
+│   ├── API_AAVSO.md                 # Investigación y diseño de integración con AAVSO
+│   └── ARQUITECTURA_Y_PLAN.md       # Plan de implementación y arquitectura
+├── .env.example                     # Plantilla de secretos locales (NO subir .env a Git)
+├── config/
+│   └── settings.json                # Configuración no sensible (telescopio, rama EXOTIC, rutas)
+├── requirements.txt                 # Dependencias de la app web (.venv)
+├── scripts/
+│   ├── setup_environments.ps1       # Creación de .venv y .venv-exotic (Python 3.12)
+│   └── start_app.bat                # Arranque rápido en Windows
+├── backend/
+│   ├── main.py                      # Servidor FastAPI y archivos estáticos
+│   ├── config.py                    # Carga de .env + config/settings.json
+│   ├── models/schemas.py            # Esquemas Pydantic
+│   ├── routers/                     # Endpoints REST (sesiones, reducción, valoración, AAVSO/sync)
+│   └── services/
+│       ├── fits_service.py          # Lectura FITS, estiramiento asinh, limpieza y centroide
+│       ├── platesolve_service.py    # Plate-solving geométrico local contra Gaia DR3 (ESA TAP)
+│       ├── nasa_archive.py          # Consulta de parámetros planetarios (NASA TAP)
+│       ├── charts_service.py        # Cartas de referencia AAVSO VSP y NextFinder
+│       ├── exotic_runner.py         # Generación de inits.json, ejecución EXOTIC y verificación de salidas
+│       ├── colab_sync.py            # Inspector/actualizador de notebooks .ipynb
+│       ├── review_service.py        # Parser de AAVSO_*.txt y bloqueo de aprobación humana
+│       ├── aavso_client.py          # Adaptador dual REST API v2 + ExoSite Playwright/ZIP
+│       └── certificate_service.py   # Certificado opcional de participación en PNG
+├── frontend/
+│   ├── index.html                   # Interfaz SPA en español
+│   ├── css/styles.css               # Tema astronómico oscuro responsive
+│   └── js/                          # Lógica de app, visor FITS interactivo y panel de valoración
+└── tests/
+    ├── test_colab_sync.py
+    ├── test_aavso_validator.py
+    └── test_fits_and_inits.py
+```
+
+---
+
+## Notas Técnicas y Solución de Problemas
+
+- **Requisito de Python para EXOTIC:** la rama actual (`michael_fitzgeralds_wonderful_branch_of_magic`, `exotic 4.3.2.dev266`) requiere **Python >= 3.12**.
+- **Arrancar siempre desde `.venv`:** usa `scripts\start_app.bat` (o `.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000`). Si se arranca con el Python global, puede faltar `playwright` (subida asistida a ExoSite) o `astropy`/`scipy`.
+- **AAVSO API v2 (`HTTP 404` al enviar):** el token funciona (`HTTP 200` en `/v2/api/observations/photometry/` con filtro `target`/`observer`/`campaign`), pero AAVSO aún no expone `POST /v2/api/observations/exoplanets/`. Para envíos reales usa **Portal AAVSO ExoSite (Playwright + ZIP `< 2 MB`)**.
+- **Parche de `wcs.fits` en EXOTIC (`astropy 8.0.3`):** si tras actualizar `.venv-exotic` vuelve a aparecer `VerifyError: 'NAXIS1' card at the wrong place`, elimina las claves `SIMPLE`, `BITPIX`, `NAXIS`, `NAXIS1`, `NAXIS2`, `EXTEND` de `wcs_header` y usa `output_verify="fix+ignore"` en `.venv-exotic\Lib\site-packages\exotic\api\plate_solution.py` antes de `hdu.writeto(...)`.
+- **Caché de Gaia DR3:** el plate-solver guarda los resultados en `data/cache/` para evitar errores `503` puntuales de ESA TAP.
+- **Imágenes mínimas para tránsito:** desactiva *Descartar/restaurar en bloque* antes de descartar fotogramas individuales; con menos de 5 imágenes activas la app impide lanzar EXOTIC.
+
+---
+
+## Pruebas Automatizadas
+
+Ejecuta la suite de pruebas con:
+
+```powershell
+python -m pytest -v
+```
+
+---
+
+## Seguridad
+
+- `AAVSO_API_TOKEN` y cualquier credencial se almacenan exclusivamente en `.env` (excluido en `.gitignore`).
+- Los tokens nunca se incrustan en `inits.json`, paquetes ZIP exportados ni respuestas completas de la API.
+- La subida asistida con Playwright abre un navegador visible para respetar el inicio de sesión y cualquier verificación humana del portal de AAVSO.
+
+---
+
+## Documentación Adicional
+
+- [docs/API_AAVSO.md](docs/API_AAVSO.md) — Estado real de las APIs de AAVSO, autenticación y adaptadores.
+- [docs/ARQUITECTURA_Y_PLAN.md](docs/ARQUITECTURA_Y_PLAN.md) — Arquitectura completa, diagramas y estrategia ante actualizaciones de Colab.

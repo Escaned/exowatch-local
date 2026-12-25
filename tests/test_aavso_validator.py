@@ -1,0 +1,121 @@
+"""Verifica el parseo de AAVSO_*.txt, el bloqueo obligatorio sin aprobación y los adaptadores AAVSO."""
+
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from backend.services.aavso_client import build_exosite_package, submit_via_rest_api_v2
+from backend.services.review_service import (
+    assert_session_approved,
+    parse_aavso_report,
+    record_review_decision,
+)
+
+
+def _create_sample_outputs(tmp_path: Path, obscode: str = "ZRE") -> dict[str, str]:
+    aavso_dir = tmp_path / "AAVSO_Files"
+    aavso_dir.mkdir(parents=True)
+    txt = aavso_dir / "AAVSO_HAT-P-32b_2026-12-24.txt"
+    txt.write_text(
+        "\n".join(
+            [
+                "#TYPE=EXOPLANET",
+                f"#OBSCODE={obscode}",
+                "#NAME=HAT-P-32 b",
+                "#FILTER=CV",
+                "#BJD_TDB,Relative_Flux,Relative_Flux_Uncertainty",
+                "2460000.100,1.0001,0.0020",
+                "2460000.110,0.9998,0.0021",
+                "2460000.120,0.9780,0.0022",
+                "2460000.130,0.9765,0.0020",
+                "2460000.140,0.9995,0.0019",
+                "2460000.150,1.0004,0.0020",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    fov = tmp_path / "FOV_HAT-P-32b_LinearStretch.png"
+    Image.new("RGB", (400, 300), color=(20, 30, 50)).save(fov)
+    return {"aavso_txt": str(txt), "fov_png": str(fov)}
+
+
+def test_parse_aavso_report_and_obscode(tmp_path: Path):
+    outputs = _create_sample_outputs(tmp_path, obscode="ZRE")
+    report = parse_aavso_report(outputs["aavso_txt"])
+    assert report["obscode"] == "ZRE"
+    assert report["has_valid_obscode"] is True
+    assert report["point_count"] == 6
+    assert report["metrics"]["estimated_depth"] is not None
+    assert report["metrics"]["estimated_depth"] > 0.02
+    assert report["warnings"] == []
+
+
+def test_aavso_blocked_without_human_approval(tmp_path: Path):
+    outputs = _create_sample_outputs(tmp_path)
+    session = {
+        "id": "test_block",
+        "name": "Test Bloqueo",
+        "planet_name": "HAT-P-32 b",
+        "status": "PENDING_REVIEW",
+        "outputs": outputs,
+        "review": None,
+    }
+    with pytest.raises(PermissionError):
+        assert_session_approved(session)
+    with pytest.raises(PermissionError):
+        build_exosite_package(session)
+    with pytest.raises(PermissionError):
+        submit_via_rest_api_v2(session, dry_run=True)
+
+
+def test_aavso_allowed_after_approval(tmp_path: Path):
+    outputs = _create_sample_outputs(tmp_path)
+    session = {
+        "id": "test_ok",
+        "name": "Test Aprobado",
+        "planet_name": "HAT-P-32 b",
+        "telescope": "MicroObservatory",
+        "status": "PENDING_REVIEW",
+        "outputs": outputs,
+        "review": None,
+    }
+    record_review_decision(
+        session,
+        decision="APPROVED",
+        reviewer_name="Observador",
+        notes="Tránsito claro.",
+        checklist={"transit_visible": True, "fov_correct": True},
+    )
+    assert session["status"] == "APPROVED"
+
+    pkg = build_exosite_package(session)
+    assert pkg["within_limits"] is True
+    assert pkg["file_count"] == 2
+    assert Path(pkg["zip_path"]).is_file()
+
+    rest_res = submit_via_rest_api_v2(session, dry_run=True)
+    assert rest_res["ok"] is True
+    assert rest_res["dry_run"] is True
+    assert rest_res["payload_preview"]["observation_count"] == 6
+
+
+def test_generate_participation_certificate_offline(tmp_path: Path):
+    from backend.services.certificate_service import generate_participation_certificate
+
+    session = {
+        "id": "test_cert",
+        "name": "Test Certificado",
+        "planet_name": "HAT-P-32 b",
+        "primary_obscode": "ZRE",
+        "secondary_obscodes": "",
+        "output_dir": str(tmp_path),
+    }
+    res = generate_participation_certificate(session, observer_name="Ana Pérez", allow_download=False)
+    cert_path = Path(res["certificate_path"])
+    assert cert_path.is_file()
+    assert cert_path.suffix == ".png"
+    assert cert_path.stat().st_size > 1000
+    assert res["observer_name"] == "Ana Pérez"
+

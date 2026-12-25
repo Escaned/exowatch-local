@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ExoWatch Local — Detección de Exoplanetas (EXOTIC + AAVSO)</title>
+  <link rel="stylesheet" href="/static/css/styles.css?v=2" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo" aria-hidden="true">✦</div>
+      <div>
+        <h1>ExoWatch Local</h1>
+        <p class="subtitle">Detección de Exoplanetas · EXOTIC + Sincronización Colab + AAVSO</p>
+      </div>
+    </div>
+    <nav class="nav-tabs" role="tablist">
+      <button class="tab-btn active" data-tab="sessions">1. Sesiones y FITS</button>
+      <button class="tab-btn" data-tab="stars">2. Estrellas y Cartas</button>
+      <button class="tab-btn" data-tab="run">3. Ejecutar EXOTIC</button>
+      <button class="tab-btn" data-tab="review">4. Valoración y AAVSO</button>
+      <button class="tab-btn" data-tab="settings">Ajustes y Colab</button>
+    </nav>
+    <div class="active-session-pill" id="activeSessionPill">Sin sesión activa</div>
+  </header>
+
+  <main class="container">
+    <div id="toast" class="toast hidden" role="status"></div>
+
+    <!-- PESTAÑA 1: SESIONES Y LIMPIEZA FITS -->
+    <section id="tab-sessions" class="tab-panel active">
+      <div class="grid-2">
+        <div class="card">
+          <h2>Nueva Sesión</h2>
+          <p class="muted">Procesa imágenes FITS localmente con EXOTIC o importa una carpeta <code>_output</code> ya calculada en Google Colab.</p>
+          <form id="createSessionForm" class="form-stack">
+            <label>Nombre de la sesión
+              <input type="text" id="sessName" placeholder="Ej. HAT-P-32 b - Noche 2026-12-24" required />
+            </label>
+            <div class="row-2">
+              <label>Modo de trabajo
+                <select id="sessMode">
+                  <option value="local_fits">Procesar FITS locales (EXOTIC)</option>
+                  <option value="colab_import">Importar carpeta _output de Google Colab</option>
+                </select>
+              </label>
+              <label>Telescopio
+                <select id="sessTelescope">
+                  <option value="MicroObservatory">MicroObservatory</option>
+                  <option value="Exoplanet Watch .4 Meter">Exoplanet Watch .4 Meter</option>
+                  <option value="Custom">Personalizado</option>
+                </select>
+              </label>
+            </div>
+            <label id="fitsDirWrap">Carpeta local con archivos .FITS / .FITS.gz / .FIT
+              <div class="input-with-btn">
+                <input type="text" id="sessFitsDir" placeholder="C:\datos\EXOTIC\HAT-P-32b" />
+                <button type="button" class="btn secondary small" id="browseFitsDirBtn">📁 Examinar...</button>
+              </div>
+            </label>
+            <label id="colabDirWrap" class="hidden">Carpeta _output exportada desde Google Colab
+              <div class="input-with-btn">
+                <input type="text" id="sessColabDir" placeholder="C:\datos\EXOTIC\HAT-P-32b_output" />
+                <button type="button" class="btn secondary small" id="browseColabDirBtn">📁 Examinar...</button>
+              </div>
+            </label>
+            <label>Autorrellenar campos desde archivo README.txt (opcional)
+              <input type="file" id="readmeTxtInput" accept=".txt" />
+            </label>
+            <div class="row-2">
+              <label>Exoplaneta (ej. HAT-P-32 b)
+                <input type="text" id="sessPlanet" placeholder="HAT-P-32 b" />
+              </label>
+              <label>AAVSO Observer Code (opcional)
+                <input type="text" id="sessObscode" placeholder="Ej. ZRE" />
+              </label>
+            </div>
+            <div class="actions">
+              <button type="submit" class="btn primary">Crear y Cargar Sesión</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Sesiones Guardadas</h2>
+            <button type="button" id="refreshSessionsBtn" class="btn ghost small">Actualizar</button>
+          </div>
+          <div id="sessionsList" class="sessions-list">
+            <p class="muted">Cargando sesiones...</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Limpieza visual de imágenes FITS -->
+      <div class="card mt-16 hidden" id="fitsCleanupCard">
+        <div class="card-header">
+          <div>
+            <h2>Limpieza Visual de Imágenes FITS</h2>
+            <p class="muted" id="fitsCountSummary">0 activas · 0 descartadas</p>
+          </div>
+          <div class="actions">
+            <select id="cleanupColormapSelect" class="compact-select" title="Paleta de color para las miniaturas">
+              <option value="viridis" selected>Viridis (alto contraste)</option>
+              <option value="gray">Gris (alto contraste)</option>
+            </select>
+            <label class="toggle-label" title="Desactivado: actúa solo sobre 1 imagen. Activado: al descartar elimina esa y todas las anteriores; al restaurar recupera esa y todas las posteriores.">
+              <input type="checkbox" id="massRemovalToggle" />
+              Descartar/restaurar en bloque
+            </label>
+            <button type="button" class="btn secondary small" id="goToStarsBtn">Ir a Estrellas →</button>
+          </div>
+        </div>
+        <p class="muted" style="margin:-4px 0 12px">
+          <strong>¿Qué hace "Descartar/restaurar en bloque"?</strong> Si está <em>desactivado</em> (recomendado), cada botón actúa solo sobre esa foto. Si está <em>activado</em>: al pulsar <strong>Descartar</strong> se quitan esa foto y <u>todas las anteriores</u> (útil si hubo nubes al inicio); al pulsar <strong>Restaurar</strong> se recuperan esa y <u>todas las posteriores</u>. Las fotos desechadas aparecen marcadas con una <strong>✕</strong> roja.
+        </p>
+        <div id="fitsGrid" class="fits-grid"></div>
+      </div>
+
+      <!-- Modal lightbox para ampliar imágenes FITS -->
+      <div id="fitsLightbox" class="lightbox hidden" role="dialog" aria-modal="true">
+        <div class="lightbox-content">
+          <div class="lightbox-header">
+            <span id="lightboxTitle" class="fname"></span>
+            <button type="button" class="btn ghost small" id="closeLightboxBtn">✕ Cerrar</button>
+          </div>
+          <img id="lightboxImg" alt="Vista ampliada FITS" />
+        </div>
+      </div>
+    </section>
+
+    <!-- PESTAÑA 2: IDENTIFICACIÓN INTERACTIVA DE ESTRELLAS -->
+    <section id="tab-stars" class="tab-panel">
+      <div class="card mb-16">
+        <div class="row-4">
+          <label>Exoplaneta (NASA Archive)
+            <input type="text" id="nasaPlanetInput" placeholder="HAT-P-32 b" />
+          </label>
+          <div class="align-end">
+            <button type="button" class="btn secondary" id="lookupNasaBtn">Buscar en NASA</button>
+          </div>
+          <label>Estrella anfitriona (sin la "b")
+            <input type="text" id="hostStarInput" placeholder="HAT-P-32" />
+          </label>
+          <div class="align-end">
+            <button type="button" class="btn primary" id="loadChartsBtn">Cargar Cartas AAVSO / NextFinder</button>
+          </div>
+        </div>
+        <div id="nasaParamsSummary" class="info-banner hidden"></div>
+        <div class="actions mt-12" style="justify-content:space-between">
+          <label class="toggle-label">
+            <input type="checkbox" id="autoDetectToggle" />
+            Autodetectar estrella objetivo y 5 estrellas de comparación (WCS + AAVSO VSP / brillo local)
+          </label>
+          <button type="button" class="btn secondary small" id="autoDetectBtn">✨ Autodetectar estrellas ahora</button>
+        </div>
+        <div id="autoDetectNotes" class="info-banner hidden"></div>
+      </div>
+
+      <div class="grid-viewer">
+        <div class="card">
+          <div class="card-header">
+            <h3>Imagen del Telescopio (Clic para seleccionar)</h3>
+            <div class="actions">
+              <button type="button" class="btn small mode-btn active" id="pickTargetBtn">● Objetivo</button>
+              <button type="button" class="btn small mode-btn" id="pickCompBtn">○ Comparación</button>
+              <button type="button" class="btn ghost small" id="clearStarsBtn">Limpiar</button>
+            </div>
+          </div>
+          <div class="canvas-shell">
+            <canvas id="fitsCanvas" width="650" height="500"></canvas>
+          </div>
+          <div class="viewer-status">
+            <span id="cursorCoords">Cursor: —</span>
+            <label class="toggle-label">
+              <input type="checkbox" id="autoCentroidToggle" checked />
+              Auto-centroide por flujo
+            </label>
+            <select id="colormapSelect" class="compact-select">
+              <option value="viridis" selected>Viridis (alto contraste)</option>
+              <option value="gray">Escala Gris (alto contraste)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3>Carta de Referencia</h3>
+            <div class="actions">
+              <button type="button" class="btn small chart-tab active" data-chart="aavso">AAVSO VSP</button>
+              <button type="button" class="btn small chart-tab" data-chart="nextfinder">NextFinder</button>
+            </div>
+          </div>
+          <div id="chartAavsoPanel" class="chart-panel">
+            <p class="muted">Pulsa "Cargar Cartas AAVSO / NextFinder" para mostrar el campo estelar de referencia.</p>
+          </div>
+          <div id="chartNextfinderPanel" class="chart-panel hidden">
+            <p class="muted">NextFinder aparecerá aquí cuando existan coordenadas RA/Dec del planeta.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="card mt-16">
+        <div class="card-header">
+          <h3>Coordenadas Seleccionadas y Archivo <code>inits.json</code></h3>
+          <button type="button" class="btn primary" id="saveInitsBtn">Guardar Coordenadas y Generar inits.json</button>
+        </div>
+        <div class="row-3">
+          <label>Estrella Objetivo [x, y]
+            <input type="text" id="targetCoordsInput" placeholder="[424, 286]" />
+          </label>
+          <label>Comparaciones [[x1, y1], [x2, y2], ...]
+            <input type="text" id="compCoordsInput" placeholder="[[326, 365], [416, 343]]" />
+          </label>
+          <label>Fecha de observación (YYYY-MM-DD)
+            <input type="text" id="obsDateInput" placeholder="Automática desde FITS" />
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- PESTAÑA 3: EJECUCIÓN EXOTIC -->
+    <section id="tab-run" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Ejecución del Motor EXOTIC</h2>
+            <p class="muted" id="runMetaText">Genera el archivo <code>inits.json</code> en el paso 2 antes de ejecutar.</p>
+          </div>
+          <div class="actions">
+            <button type="button" class="btn primary" id="startRunBtn">▶ Ejecutar EXOTIC</button>
+            <button type="button" class="btn danger" id="cancelRunBtn" disabled>■ Cancelar</button>
+            <button type="button" class="btn secondary" id="goToReviewBtn">Ir a Valoración →</button>
+          </div>
+        </div>
+        <div class="badge-row">
+          <span class="badge" id="runStatusBadge">ESTADO: IDLE</span>
+          <span class="badge subtle" id="exoticEnvBadge">Entorno: comprobando...</span>
+        </div>
+        <pre id="runLogs" class="console-log">Aquí aparecerá el progreso en vivo de EXOTIC...</pre>
+      </div>
+    </section>
+
+    <!-- PESTAÑA 4: VALORACIÓN HUMANA Y ENVÍO A AAVSO -->
+    <section id="tab-review" class="tab-panel">
+      <div class="card mb-16">
+        <div class="card-header">
+          <div>
+            <h2>Valoración Científica del Usuario (Obligatoria antes de AAVSO)</h2>
+            <p class="muted">Revisa la curva de luz, el FOV y las distribuciones posteriores. El envío a AAVSO permanece bloqueado hasta que apruebes explícitamente esta sesión.</p>
+          </div>
+          <span class="badge large" id="reviewGateBadge">PENDIENTE DE VALORACIÓN</span>
+        </div>
+        <div id="reviewWarnings" class="warning-box hidden"></div>
+        <div class="metrics-grid" id="reviewMetrics"></div>
+      </div>
+
+      <div class="grid-2 mb-16">
+        <div class="card">
+          <h3>Curva de Luz (interactiva desde <code>AAVSO_*.txt</code>)</h3>
+          <canvas id="lightcurveCanvas" width="600" height="300" class="lc-canvas"></canvas>
+        </div>
+        <div class="card">
+          <h3>FinalLightCurve (EXOTIC)</h3>
+          <div id="assetLightcurve" class="asset-box"><p class="muted">Sin imagen todavía.</p></div>
+        </div>
+      </div>
+
+      <div class="grid-2 mb-16">
+        <div class="card">
+          <h3>Campo Estelar y Aperturas (FOV)</h3>
+          <div id="assetFov" class="asset-box"><p class="muted">Sin imagen todavía.</p></div>
+        </div>
+        <div class="card">
+          <h3>Diagnóstico Posterior (Triangle)</h3>
+          <div id="assetTriangle" class="asset-box"><p class="muted">Sin imagen todavía.</p></div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Decisión del Observador</h3>
+          <div class="checklist">
+            <label><input type="checkbox" class="rev-check" data-key="transit_visible" /> Se observa una caída de flujo / tránsito consistente</label>
+            <label><input type="checkbox" class="rev-check" data-key="fov_correct" /> Objetivo y estrellas de comparación están bien centrados en el FOV</label>
+            <label><input type="checkbox" class="rev-check" data-key="triangle_converged" /> El gráfico Triangle muestra convergencia razonable</label>
+            <label><input type="checkbox" class="rev-check" data-key="obscode_checked" /> El código de observador AAVSO (#OBSCODE) es correcto</label>
+          </div>
+          <div class="form-stack mt-12">
+            <label>Nombre / Código del revisor
+              <input type="text" id="reviewerNameInput" placeholder="Tu nombre o Obscode" />
+            </label>
+            <label>Notas de valoración
+              <textarea id="reviewNotesInput" rows="3" placeholder="Observaciones sobre calidad atmosférica, dispersión, etc."></textarea>
+            </label>
+            <div class="actions">
+              <button type="button" class="btn success" id="approveBtn">✓ Aprobar para AAVSO</button>
+              <button type="button" class="btn danger" id="rejectBtn">✗ Rechazar y Mantener Bloqueado</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Envío a AAVSO</h3>
+          <p class="muted">Solo disponible cuando el estado es <strong>APROBADO</strong>.</p>
+          <div class="form-stack">
+            <label>Canal de envío
+              <select id="submitModeSelect">
+                <option value="exosite_assisted">Portal AAVSO ExoSite (Paquete &lt; 2 MB + Navegador Playwright)</option>
+                <option value="rest_api_v2">AAVSO REST API v2 (Token — preparado / dry-run por defecto)</option>
+                <option value="package_only">Solo generar paquete ZIP validado (&lt; 2 MB)</option>
+              </select>
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" id="submitDryRunToggle" checked />
+              Ejecutar REST API en modo simulación (<code>dry_run</code>)
+            </label>
+            <div class="actions">
+              <button type="button" class="btn primary" id="submitAavsoBtn" disabled>Enviar / Preparar para AAVSO</button>
+              <button type="button" class="btn secondary" id="downloadZipBtn" disabled>Descargar Paquete ZIP</button>
+            </div>
+          </div>
+          <pre id="submitOutput" class="console-log small-console mt-12">Esperando aprobación humana...</pre>
+        </div>
+      </div>
+
+      <div class="card mt-16">
+        <div class="card-header">
+          <div>
+            <h3>Certificado de Participación (Opcional)</h3>
+            <p class="muted">Usa la plantilla oficial de Exoplanet Watch si hay conexión o una plantilla local de respaldo.</p>
+          </div>
+          <div class="actions">
+            <input type="text" id="certNameInput" placeholder="Tu nombre (opcional; si vacío usa Obscode)" style="width:280px" />
+            <button type="button" class="btn secondary" id="generateCertBtn">Generar Certificado PNG</button>
+            <button type="button" class="btn primary hidden" id="downloadCertBtn">Descargar PNG</button>
+          </div>
+        </div>
+        <div id="certPreviewBox" class="asset-box hidden"></div>
+      </div>
+    </section>
+
+    <!-- PESTAÑA 5: AJUSTES AAVSO Y SINCRONIZACIÓN CON GOOGLE COLAB -->
+    <section id="tab-settings" class="tab-panel">
+      <div class="grid-2">
+        <div class="card">
+          <h2>Configuración de API AAVSO</h2>
+          <p class="muted">El token se guarda únicamente en tu archivo local <code>.env</code> y nunca se incrusta en <code>inits.json</code> ni en paquetes exportados.</p>
+          <form id="aavsoConfigForm" class="form-stack">
+            <div class="row-2">
+              <label>Observer Code Primario
+                <input type="text" id="cfgObscode" placeholder="Ej. ZRE" />
+              </label>
+              <label>Observer Codes Secundarios
+                <input type="text" id="cfgSecObscodes" placeholder="Opcional, separados por coma" />
+              </label>
+            </div>
+            <label>Canal predeterminado
+              <select id="cfgMode">
+                <option value="exosite_assisted">ExoSite (Playwright + ZIP &lt; 2 MB)</option>
+                <option value="rest_api_v2">AAVSO REST API v2 (Token)</option>
+              </select>
+            </label>
+            <label>AAVSO REST API v2 — Base URL
+              <input type="text" id="cfgApiBaseUrl" />
+            </label>
+            <label>Endpoint POST configurable (futuro / proxy propio)
+              <input type="text" id="cfgApiSubmitPath" />
+            </label>
+            <label>AAVSO API Token <span id="tokenStatusLabel" class="muted"></span>
+              <input type="password" id="cfgApiToken" autocomplete="new-password" placeholder="Pega tu nuevo token para guardar o actualizar" />
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" id="cfgDryRun" />
+              Mantener REST API en modo <code>dry_run</code> (recomendado hasta que AAVSO abra POST público)
+            </label>
+            <div class="actions">
+              <button type="submit" class="btn primary">Guardar Configuración AAVSO</button>
+              <button type="button" class="btn secondary" id="testAavsoApiBtn">Probar Conexión API v2</button>
+            </div>
+          </form>
+          <pre id="aavsoTestResult" class="console-log small-console mt-12">Sin pruebas ejecutadas aún.</pre>
+        </div>
+
+        <div class="card">
+          <h2>Sincronizador con Google Colab (EXOTIC)</h2>
+          <p class="muted">Cuando se publique una nueva versión de <code>EXOTIC_Standard.ipynb</code>, súbela aquí o pulsa sincronizar para detectar cambios de rama y actualizar <code>.venv-exotic</code>.</p>
+          <div id="exoticSyncStatus" class="info-banner">Cargando estado de EXOTIC y Colab...</div>
+          <div class="form-stack mt-12">
+            <label>Subir nueva versión del notebook (.ipynb)
+              <input type="file" id="uploadNotebookInput" accept=".ipynb" />
+            </label>
+            <div class="actions">
+              <button type="button" class="btn secondary" id="checkGithubUpdatesBtn">🔍 Comprobar actualizaciones en GitHub</button>
+              <button type="button" class="btn secondary" id="syncNotebookBtn">Re-analizar Notebook Actual</button>
+              <button type="button" class="btn primary" id="updateExoticPkgBtn">Actualizar EXOTIC en .venv-exotic</button>
+            </div>
+          </div>
+          <pre id="syncOutput" class="console-log small-console mt-12">Listo para inspeccionar actualizaciones del Colab.</pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/js/fits_viewer.js?v=2"></script>
+  <script src="/static/js/review_panel.js?v=2"></script>
+  <script src="/static/js/app.js?v=5"></script>
+</body>
+</html>

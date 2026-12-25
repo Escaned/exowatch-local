@@ -1,0 +1,668 @@
+(() => {
+  const state = {
+    activeSession: null,
+    activeFitsList: [],
+    planetaryParams: {},
+    nasaCoords: { ra: null, dec: null },
+    pendingObsDate: "",
+    runPollTimer: null,
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function toast(msg, type = "info") {
+    const el = $("toast");
+    el.textContent = msg;
+    el.className = `toast ${type}`;
+    setTimeout(() => el.classList.add("hidden"), 4500);
+  }
+
+  function switchTab(tabName) {
+    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabName));
+    document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabName}`));
+    if (tabName === "review" && state.activeSession) {
+      window.ReviewPanel.load(state.activeSession.id);
+    }
+    if (tabName === "settings") {
+      loadAavsoConfig();
+      loadExoticStatus();
+    }
+  }
+
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  });
+
+  $("sessMode").addEventListener("change", () => {
+    const isColab = $("sessMode").value === "colab_import";
+    $("fitsDirWrap").classList.toggle("hidden", isColab);
+    $("colabDirWrap").classList.toggle("hidden", !isColab);
+  });
+
+  async function apiJson(url, options = {}) {
+    const resp = await fetch(url, options);
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.detail || data.message || `Error HTTP ${resp.status}`);
+    return data;
+  }
+
+  function updateActivePill() {
+    if (!state.activeSession) {
+      $("activeSessionPill").textContent = "Sin sesión activa";
+      return;
+    }
+    const s = state.activeSession;
+    $("activeSessionPill").textContent = `${s.name} · [${s.status}]`;
+    $("nasaPlanetInput").value = s.planet_name || "";
+    $("hostStarInput").value = (s.planet_name || "").replace(/\s+[a-z]$/i, "").trim();
+    if ($("obsDateInput")) $("obsDateInput").value = s.observation_date || "";
+  }
+
+  async function loadSessions() {
+    const data = await apiJson("/api/sessions");
+    const list = $("sessionsList");
+    if (!data.sessions.length) {
+      list.innerHTML = `<p class="muted">Todavía no hay sesiones. Crea una nueva a la izquierda.</p>`;
+      return;
+    }
+    list.innerHTML = "";
+    data.sessions.forEach((s) => {
+      const div = document.createElement("div");
+      div.className = `session-item ${state.activeSession && state.activeSession.id === s.id ? "active" : ""}`;
+      div.innerHTML = `
+        <div>
+          <div class="session-title">${s.name}</div>
+          <div class="session-meta">${s.mode === "colab_import" ? "Colab _output" : "FITS locales"} · ${s.planet_name || "Sin objetivo"} · <strong>${s.status}</strong></div>
+        </div>
+        <div class="actions">
+          <button class="btn secondary small" data-open="${s.id}">Abrir</button>
+          <button class="btn ghost small" data-del="${s.id}">🗑</button>
+        </div>
+      `;
+      div.querySelector("[data-open]").addEventListener("click", () => activateSession(s.id));
+      div.querySelector("[data-del]").addEventListener("click", async () => {
+        if (!confirm(`¿Eliminar la sesión "${s.name}"?`)) return;
+        await apiJson(`/api/sessions/${s.id}`, { method: "DELETE" });
+        if (state.activeSession && state.activeSession.id === s.id) {
+          state.activeSession = null;
+          updateActivePill();
+        }
+        loadSessions();
+      });
+      list.appendChild(div);
+    });
+  }
+
+  async function activateSession(sessionId) {
+    const data = await apiJson(`/api/sessions/${sessionId}`);
+    state.activeSession = data.session;
+    state.planetaryParams = data.session.planetary_params || {};
+    state.nasaCoords = { ra: null, dec: null };
+    if (state.planetaryParams["Planet Name"]) {
+      const banner = $("nasaParamsSummary");
+      banner.classList.remove("hidden");
+      banner.innerHTML = `<strong>${state.planetaryParams["Planet Name"]}</strong> · Estrella: ${state.planetaryParams["Host Star Name"] || "—"} · RA: ${state.planetaryParams["Target Star RA"] || "—"} · Dec: ${state.planetaryParams["Target Star Dec"] || "—"} · Periodo: ${state.planetaryParams["Orbital Period (days)"] || "—"} d`;
+    }
+    updateActivePill();
+    loadSessions();
+
+    if (data.session.mode === "local_fits" && data.session.fits_dir) {
+      await loadFitsGrid(sessionId);
+      window.FitsViewer.setCoords(data.session.target_coords, data.session.comp_coords);
+      if (state.activeFitsList.length) {
+        await window.FitsViewer.loadImage(sessionId, state.activeFitsList[0], $("colormapSelect").value);
+      }
+      toast("Sesión FITS cargada. Puedes limpiar imágenes o ir al paso 2.", "success");
+    } else {
+      $("fitsCleanupCard").classList.add("hidden");
+      switchTab("review");
+      toast("Resultados de Colab cargados para tu valoración.", "success");
+    }
+  }
+
+  async function loadFitsGrid(sessionId) {
+    const data = await apiJson(`/api/sessions/${sessionId}/fits`);
+    state.activeFitsList = data.active;
+    $("fitsCleanupCard").classList.remove("hidden");
+    $("fitsCountSummary").textContent = `${data.total_active} activas · ${data.total_removed} descartadas en Bad Images`;
+    const grid = $("fitsGrid");
+    grid.innerHTML = "";
+    const cmap = $("cleanupColormapSelect") ? $("cleanupColormapSelect").value : "viridis";
+
+    const renderTile = (name, bucket) => {
+      const tile = document.createElement("div");
+      tile.className = `fits-tile ${bucket === "removed" ? "removed" : ""}`;
+      const thumbUrl = `/api/sessions/${sessionId}/fits/image?filename=${encodeURIComponent(name)}&bucket=${bucket}&max_size=480&colormap=${cmap}`;
+      const fullUrl = `/api/sessions/${sessionId}/fits/image?filename=${encodeURIComponent(name)}&bucket=${bucket}&colormap=${cmap}`;
+      const overlay = bucket === "removed"
+        ? `<div class="discard-overlay"><span class="x-mark">✕</span><span class="x-label">DESCARTADA</span></div>`
+        : "";
+      tile.innerHTML = `
+        <div class="fits-thumb-wrap">
+          <img loading="lazy" src="${thumbUrl}" alt="${name}" title="Clic para ampliar" />
+          ${overlay}
+        </div>
+        <div class="fname" title="${name}">${name}</div>
+        <button class="btn small ${bucket === "removed" ? "secondary" : "danger"}">${bucket === "removed" ? "Restaurar" : "Descartar"}</button>
+      `;
+      tile.querySelector("img").addEventListener("click", () => {
+        $("lightboxTitle").textContent = name;
+        $("lightboxImg").src = fullUrl;
+        $("fitsLightbox").classList.remove("hidden");
+      });
+      tile.querySelector("button").addEventListener("click", async () => {
+        const massMode = $("massRemovalToggle").checked;
+        await apiJson(`/api/sessions/${sessionId}/fits/toggle`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            filename: name,
+            action: bucket === "removed" ? "restore" : "remove",
+            mass_mode: massMode,
+          }),
+        });
+        await loadFitsGrid(sessionId);
+      });
+      grid.appendChild(tile);
+    };
+
+    data.active.forEach((f) => renderTile(f, "active"));
+    data.removed.forEach((f) => renderTile(f, "removed"));
+  }
+
+  if ($("cleanupColormapSelect")) {
+    $("cleanupColormapSelect").addEventListener("change", () => {
+      if (state.activeSession && state.activeSession.mode === "local_fits") {
+        loadFitsGrid(state.activeSession.id);
+      }
+    });
+  }
+  if ($("closeLightboxBtn")) {
+    $("closeLightboxBtn").addEventListener("click", () => $("fitsLightbox").classList.add("hidden"));
+    $("fitsLightbox").addEventListener("click", (e) => {
+      if (e.target === $("fitsLightbox")) $("fitsLightbox").classList.add("hidden");
+    });
+  }
+
+  $("createSessionForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const payload = {
+        name: $("sessName").value,
+        mode: $("sessMode").value,
+        telescope: $("sessTelescope").value,
+        fits_dir: $("sessFitsDir").value,
+        colab_output_dir: $("sessColabDir").value,
+        planet_name: $("sessPlanet").value,
+        observation_date: state.pendingObsDate || "",
+        primary_obscode: $("sessObscode").value,
+      };
+      const res = await apiJson("/api/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      state.pendingObsDate = "";
+      $("createSessionForm").reset();
+      await activateSession(res.session.id);
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  });
+
+  $("refreshSessionsBtn").addEventListener("click", loadSessions);
+  $("goToStarsBtn").addEventListener("click", () => switchTab("stars"));
+  $("goToReviewBtn").addEventListener("click", () => switchTab("review"));
+
+  function applyReadmeFields(fields, sourceName = "README.txt") {
+    if (!fields || !Object.keys(fields).length) return;
+    if (fields.observation_date) {
+      state.pendingObsDate = fields.observation_date;
+      if ($("obsDateInput")) $("obsDateInput").value = fields.observation_date;
+    }
+    if (fields.planet_name && !$("sessPlanet").value) $("sessPlanet").value = fields.planet_name;
+    if (fields.suggested_name && !$("sessName").value) $("sessName").value = fields.suggested_name;
+    if (fields.primary_obscode && !$("sessObscode").value) $("sessObscode").value = fields.primary_obscode;
+    if (fields.telescope) {
+      const sel = $("sessTelescope");
+      const hasOpt = Array.from(sel.options).some((o) => o.value === fields.telescope);
+      if (hasOpt) sel.value = fields.telescope;
+    }
+    toast(`Campos autorrellenados desde ${sourceName}.`, "success");
+  }
+
+  async function pickFolderInto(inputId) {
+    try {
+      const res = await apiJson("/api/utils/pick-folder", { method: "POST" });
+      if (res.cancelled) return;
+      $(inputId).value = res.path;
+      if (res.readme_fields && Object.keys(res.readme_fields).length) {
+        applyReadmeFields(res.readme_fields, res.readme_name || "README.txt");
+      } else {
+        toast("Carpeta seleccionada.", "success");
+      }
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+
+  if ($("browseFitsDirBtn")) {
+    $("browseFitsDirBtn").addEventListener("click", () => pickFolderInto("sessFitsDir"));
+  }
+  if ($("browseColabDirBtn")) {
+    $("browseColabDirBtn").addEventListener("click", () => pickFolderInto("sessColabDir"));
+  }
+  if ($("readmeTxtInput")) {
+    $("readmeTxtInput").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const fd = new FormData();
+      fd.append("file", file);
+      try {
+        const resp = await fetch("/api/utils/parse-readme-txt", { method: "POST", body: fd });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || "No se pudo leer el archivo .txt.");
+        if (Object.keys(data.fields || {}).length) {
+          applyReadmeFields(data.fields, data.filename || file.name);
+        } else {
+          toast("Se leyó el .txt pero no se encontraron campos OBJECT/DATE/OBSCODE.", "info");
+        }
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    });
+  }
+
+  // Paso 2: Estrellas, NASA Archive y cartas AAVSO/NextFinder
+  $("pickTargetBtn").addEventListener("click", () => window.FitsViewer.setMode("target"));
+  $("pickCompBtn").addEventListener("click", () => window.FitsViewer.setMode("comp"));
+  $("clearStarsBtn").addEventListener("click", () => window.FitsViewer.clear());
+  $("colormapSelect").addEventListener("change", () => {
+    if (state.activeSession && state.activeFitsList.length) {
+      window.FitsViewer.loadImage(state.activeSession.id, state.activeFitsList[0], $("colormapSelect").value);
+    }
+  });
+
+  document.querySelectorAll(".chart-tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".chart-tab").forEach((b) => b.classList.toggle("active", b === btn));
+      const isAavso = btn.dataset.chart === "aavso";
+      $("chartAavsoPanel").classList.toggle("hidden", !isAavso);
+      $("chartNextfinderPanel").classList.toggle("hidden", isAavso);
+    });
+  });
+
+  $("lookupNasaBtn").addEventListener("click", async () => {
+    const name = $("nasaPlanetInput").value.trim();
+    if (!name) return toast("Introduce el nombre del exoplaneta.", "error");
+    try {
+      const data = await apiJson(`/api/nasa/planet?name=${encodeURIComponent(name)}`);
+      state.planetaryParams = data.planetary_parameters;
+      state.nasaCoords = { ra: data.ra_deg, dec: data.dec_deg };
+      $("hostStarInput").value = data.host_star;
+      const banner = $("nasaParamsSummary");
+      banner.classList.remove("hidden");
+      banner.innerHTML = `<strong>${data.planet_name}</strong> · Estrella: ${data.host_star} · Periodo: ${data.planetary_parameters["Orbital Period (days)"]} d · Rp/Rs: ${data.planetary_parameters["Ratio of Planet to Stellar Radius (Rp/Rs)"]}`;
+      toast(`Parámetros cargados para ${data.planet_name}.`, "success");
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  });
+
+  $("loadChartsBtn").addEventListener("click", async () => {
+    if (!state.activeSession) return toast("Activa primero una sesión.", "error");
+    const star = $("hostStarInput").value.trim();
+    if (!star) return toast("Indica la estrella anfitriona (ej. HAT-P-32).", "error");
+    try {
+      const params = new URLSearchParams({
+        star_name: star,
+        planet_name: $("nasaPlanetInput").value.trim(),
+      });
+      if (state.nasaCoords.ra !== null) params.set("ra_deg", state.nasaCoords.ra);
+      if (state.nasaCoords.dec !== null) params.set("dec_deg", state.nasaCoords.dec);
+      const data = await apiJson(`/api/sessions/${state.activeSession.id}/charts?${params}`);
+      if (data.planetary_parameters) {
+        state.planetaryParams = data.planetary_parameters;
+        state.activeSession.planetary_params = data.planetary_parameters;
+        if (data.resolved_star) $("hostStarInput").value = data.resolved_star;
+        if (data.resolved_planet) $("nasaPlanetInput").value = data.resolved_planet;
+        if (data.ra_deg !== null && data.dec_deg !== null) {
+          state.nasaCoords = { ra: data.ra_deg, dec: data.dec_deg };
+        }
+        const banner = $("nasaParamsSummary");
+        banner.classList.remove("hidden");
+        banner.innerHTML = `<strong>${data.resolved_planet || data.planetary_parameters["Planet Name"] || ""}</strong> · Estrella: ${data.resolved_star || "—"} · RA: ${data.planetary_parameters["Target Star RA"] || "—"} · Dec: ${data.planetary_parameters["Target Star Dec"] || "—"} · Periodo: ${data.planetary_parameters["Orbital Period (days)"] || "—"} d`;
+      }
+      $("chartAavsoPanel").innerHTML = data.aavso_image_url
+        ? `<img src="${data.aavso_image_url}" alt="Carta AAVSO VSP" />`
+        : `<p class="muted">AAVSO VSP no disponible: ${data.aavso_error || "sin imagen"}</p>`;
+      $("chartNextfinderPanel").innerHTML = data.nextfinder_url
+        ? `<div style="width:100%"><iframe src="${data.nextfinder_url}" title="NextFinder"></iframe><p class="muted" style="margin:6px 4px 0;text-align:right"><a href="${data.nextfinder_url}" target="_blank" rel="noopener" style="color:#60a5fa">Abrir NextFinder en pestaña nueva ↗</a></p></div>`
+        : `<p class="muted">Busca primero el planeta en NASA Exoplanet Archive para obtener RA/Dec y cargar NextFinder.</p>`;
+      toast("Cartas de referencia actualizadas.", "success");
+      if ($("autoDetectToggle") && $("autoDetectToggle").checked) {
+        await runAutoDetectStars();
+      }
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  });
+
+  async function runAutoDetectStars() {
+    if (!state.activeSession) return toast("Activa primero una sesión.", "error");
+    try {
+      const payload = { num_comps: 5, use_aavso_vsp: true };
+      if (state.nasaCoords.ra !== null) payload.ra_deg = state.nasaCoords.ra;
+      if (state.nasaCoords.dec !== null) payload.dec_deg = state.nasaCoords.dec;
+      const res = await apiJson(`/api/sessions/${state.activeSession.id}/fits/auto-detect`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      window.FitsViewer.setCoords(res.target_coords, res.comp_coords);
+      const notesBox = $("autoDetectNotes");
+      notesBox.classList.remove("hidden");
+      const compLabels = (res.comp_details || [])
+        .map((c, idx) => `C${idx + 1}: <code>${JSON.stringify(c.coords)}</code>${c.label ? ` (${c.label})` : ""}`)
+        .join(" · ");
+      notesBox.innerHTML = `<strong>${res.target_source === "gaia_dr3_platesolve" ? "✅ Plate-solving real Gaia DR3" : "Autodetección completada"}:</strong> Objetivo <code>${JSON.stringify(res.target_coords)}</code><br/>${compLabels ? `<strong>Comparaciones:</strong> ${compLabels}<br/>` : ""}${(res.notes || []).join(" · ")}<br/><span class="muted">Las marcas verdes (OBJ) y ámbar (C1–C${res.comp_coords.length}) ya están pintadas en la imagen del telescopio.</span>`;
+      toast(`Detectados objetivo ${JSON.stringify(res.target_coords)} y ${res.comp_coords.length} estrellas de comparación.`, "success");
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+
+  if ($("autoDetectBtn")) {
+    $("autoDetectBtn").addEventListener("click", runAutoDetectStars);
+  }
+  if ($("autoDetectToggle")) {
+    $("autoDetectToggle").addEventListener("change", () => {
+      if ($("autoDetectToggle").checked && state.activeSession) {
+        runAutoDetectStars();
+      }
+    });
+  }
+
+  $("saveInitsBtn").addEventListener("click", async () => {
+    if (!state.activeSession) return toast("Activa primero una sesión.", "error");
+    try {
+      const targetCoords = JSON.parse($("targetCoordsInput").value);
+      const compCoords = JSON.parse($("compCoordsInput").value);
+      const res = await apiJson(`/api/sessions/${state.activeSession.id}/inits`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          target_coords: targetCoords,
+          comp_coords: compCoords,
+          planetary_params: state.planetaryParams,
+          observation_date: $("obsDateInput").value.trim(),
+          telescope: state.activeSession.telescope,
+        }),
+      });
+      state.activeSession = res.session;
+      $("runMetaText").textContent = `Archivo listo: ${res.inits_file_path}`;
+      updateActivePill();
+      toast("inits.json generado correctamente.", "success");
+    } catch (err) {
+      toast(`Verifica las coordenadas [x,y] y [[x1,y1],[x2,y2]]: ${err.message}`, "error");
+    }
+  });
+
+  // Paso 3: Ejecución EXOTIC
+  async function pollRunStatus() {
+    if (!state.activeSession) return;
+    try {
+      const data = await apiJson(`/api/sessions/${state.activeSession.id}/run/status`);
+      const { job, session_status } = data;
+      $("runStatusBadge").textContent = `ESTADO: ${job.status} (sesión: ${session_status})`;
+      $("runLogs").textContent = (job.logs || []).join("\n") || "Sin salida aún.";
+      $("runLogs").scrollTop = $("runLogs").scrollHeight;
+      $("cancelRunBtn").disabled = job.status !== "RUNNING";
+      if (job.status !== "RUNNING" && state.runPollTimer) {
+        clearInterval(state.runPollTimer);
+        state.runPollTimer = null;
+        if (job.status === "COMPLETED") {
+          toast("EXOTIC finalizó correctamente. Revisa los resultados en la pestaña 4.", "success");
+        }
+      }
+    } catch (_) {}
+  }
+
+  $("startRunBtn").addEventListener("click", async () => {
+    if (!state.activeSession) return toast("Activa primero una sesión.", "error");
+    try {
+      await apiJson(`/api/sessions/${state.activeSession.id}/run`, { method: "POST" });
+      $("cancelRunBtn").disabled = false;
+      pollRunStatus();
+      state.runPollTimer = setInterval(pollRunStatus, 2500);
+      toast("EXOTIC iniciado en segundo plano.", "success");
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  });
+
+  $("cancelRunBtn").addEventListener("click", async () => {
+    if (!state.activeSession) return;
+    await apiJson(`/api/sessions/${state.activeSession.id}/run/cancel`, { method: "POST" });
+    pollRunStatus();
+  });
+
+  // Paso 4: Valoración humana y envío a AAVSO
+  async function submitDecision(decision) {
+    if (!state.activeSession) return toast("Activa primero una sesión.", "error");
+    const checklist = {};
+    document.querySelectorAll(".rev-check").forEach((cb) => (checklist[cb.dataset.key] = cb.checked));
+    try {
+      const res = await apiJson(`/api/sessions/${state.activeSession.id}/review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          decision,
+          reviewer_name: $("reviewerNameInput").value,
+          notes: $("reviewNotesInput").value,
+          checklist,
+        }),
+      });
+      state.activeSession.status = res.status;
+      state.activeSession.review = res.review;
+      window.ReviewPanel.updateGateUI(state.activeSession);
+      updateActivePill();
+      toast(res.message, decision === "APPROVED" ? "success" : "error");
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+
+  $("approveBtn").addEventListener("click", () => submitDecision("APPROVED"));
+  $("rejectBtn").addEventListener("click", () => submitDecision("REJECTED"));
+
+  $("submitAavsoBtn").addEventListener("click", async () => {
+    if (!state.activeSession) return;
+    try {
+      const res = await apiJson(`/api/sessions/${state.activeSession.id}/aavso/submit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: $("submitModeSelect").value,
+          dry_run: $("submitDryRunToggle").checked,
+          launch_browser: true,
+        }),
+      });
+      $("submitOutput").textContent = JSON.stringify(res, null, 2);
+      toast(res.message || "Operación AAVSO completada.", res.ok ? "success" : "error");
+      window.ReviewPanel.load(state.activeSession.id);
+    } catch (err) {
+      $("submitOutput").textContent = `ERROR: ${err.message}`;
+      toast(err.message, "error");
+    }
+  });
+
+  $("downloadZipBtn").addEventListener("click", () => {
+    if (!state.activeSession) return;
+    window.location.href = `/api/sessions/${state.activeSession.id}/aavso/package/download`;
+  });
+
+  $("generateCertBtn").addEventListener("click", async () => {
+    if (!state.activeSession) return toast("Activa primero una sesión.", "error");
+    try {
+      const res = await apiJson(`/api/sessions/${state.activeSession.id}/certificate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ observer_name: $("certNameInput").value.trim() }),
+      });
+      $("downloadCertBtn").classList.remove("hidden");
+      const box = $("certPreviewBox");
+      box.classList.remove("hidden");
+      box.innerHTML = `<img src="/api/sessions/${state.activeSession.id}/certificate/download?t=${Date.now()}" alt="Certificado de participación" />`;
+      toast(`Certificado generado (${res.certificate.source === "official_template" ? "plantilla oficial" : "plantilla local"}).`, "success");
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  });
+
+  $("downloadCertBtn").addEventListener("click", () => {
+    if (!state.activeSession) return;
+    window.location.href = `/api/sessions/${state.activeSession.id}/certificate/download`;
+  });
+
+  // Ajustes AAVSO & Sincronización Colab
+  async function loadAavsoConfig() {
+    try {
+      const { config } = await apiJson("/api/aavso/config");
+      $("cfgObscode").value = config.primary_obscode || "";
+      $("cfgSecObscodes").value = config.secondary_obscodes || "";
+      $("cfgMode").value = config.mode || "exosite_assisted";
+      $("cfgApiBaseUrl").value = config.api_base_url || "";
+      $("cfgApiSubmitPath").value = config.api_submit_path || "";
+      $("cfgDryRun").checked = Boolean(config.api_dry_run);
+      $("tokenStatusLabel").textContent = config.api_token_configured
+        ? `(Configurado: ${config.api_token_masked})`
+        : "(Sin token configurado)";
+      $("submitModeSelect").value = config.mode || "exosite_assisted";
+      $("submitDryRunToggle").checked = Boolean(config.api_dry_run);
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+
+  $("aavsoConfigForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const payload = {
+        primary_obscode: $("cfgObscode").value.trim(),
+        secondary_obscodes: $("cfgSecObscodes").value.trim(),
+        mode: $("cfgMode").value,
+        api_base_url: $("cfgApiBaseUrl").value.trim(),
+        api_submit_path: $("cfgApiSubmitPath").value.trim(),
+        api_dry_run: $("cfgDryRun").checked,
+      };
+      const newToken = $("cfgApiToken").value.trim();
+      if (newToken) payload.api_token = newToken;
+
+      await apiJson("/api/aavso/config", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      $("cfgApiToken").value = "";
+      await loadAavsoConfig();
+      toast("Configuración de AAVSO guardada.", "success");
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  });
+
+  $("testAavsoApiBtn").addEventListener("click", async () => {
+    try {
+      const res = await apiJson("/api/aavso/test-api", { method: "POST" });
+      $("aavsoTestResult").textContent = JSON.stringify(res, null, 2);
+      toast(res.message, res.ok ? "success" : "error");
+    } catch (err) {
+      $("aavsoTestResult").textContent = err.message;
+    }
+  });
+
+  async function loadExoticStatus() {
+    try {
+      const data = await apiJson("/api/exotic/status");
+      const env = data.environment;
+      const nb = data.notebook;
+      const shortSha = env.commit_sha ? ` (${env.commit_sha.slice(0, 8)})` : "";
+      $("exoticEnvBadge").textContent = env.ready
+        ? `EXOTIC v${env.exotic_version || "?"}${shortSha}`
+        : "EXOTIC .venv-exotic no instalado";
+      $("exoticSyncStatus").innerHTML = nb
+        ? `<strong>Versión instalada:</strong> ${env.ready ? `<code>EXOTIC ${env.exotic_version || "?"}</code>${env.commit_sha ? ` · commit <code>${env.commit_sha.slice(0, 8)}</code>` : ""}` : "No instalada"}<br/><strong>Notebook:</strong> ${nb.notebook_name} (${nb.last_updated_label || "sin fecha"})<br/><strong>Rama detectada:</strong> <code>${nb.detected_branch}</code><br/><strong>Entorno .venv-exotic:</strong> ${env.ready ? "Instalado" : "Pendiente (ejecuta scripts/setup_environments.ps1)"}`
+        : `No se pudo leer el notebook: ${data.notebook_error}`;
+    } catch (err) {
+      $("exoticSyncStatus").textContent = err.message;
+    }
+  }
+
+  if ($("checkGithubUpdatesBtn")) {
+    $("checkGithubUpdatesBtn").addEventListener("click", async () => {
+      $("syncOutput").textContent = "Consultando GitHub...";
+      try {
+        const res = await apiJson("/api/exotic/check-updates");
+        $("syncOutput").textContent = JSON.stringify(res, null, 2);
+        toast(res.message, res.update_available ? "info" : (res.ok ? "success" : "error"));
+      } catch (err) {
+        $("syncOutput").textContent = err.message;
+        toast(err.message, "error");
+      }
+    });
+  }
+
+  $("syncNotebookBtn").addEventListener("click", async () => {
+    try {
+      const res = await apiJson("/api/exotic/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ apply_settings: true, install_update: false }),
+      });
+      $("syncOutput").textContent = JSON.stringify(res, null, 2);
+      loadExoticStatus();
+      toast("Notebook analizado y configuración sincronizada.", "success");
+    } catch (err) {
+      $("syncOutput").textContent = err.message;
+    }
+  });
+
+  $("updateExoticPkgBtn").addEventListener("click", async () => {
+    toast("Iniciando actualización de EXOTIC en .venv-exotic...", "info");
+    try {
+      const res = await apiJson("/api/exotic/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ apply_settings: true, install_update: true }),
+      });
+      $("syncOutput").textContent = JSON.stringify(res, null, 2);
+      loadExoticStatus();
+      toast(res.install_result?.message || "Proceso finalizado.", res.install_result?.ok ? "success" : "error");
+    } catch (err) {
+      $("syncOutput").textContent = err.message;
+    }
+  });
+
+  $("uploadNotebookInput").addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    try {
+      const resp = await fetch("/api/exotic/upload-notebook", { method: "POST", body: fd });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.detail || "Error al subir notebook.");
+      $("syncOutput").textContent = JSON.stringify(data, null, 2);
+      loadExoticStatus();
+      toast("Nueva versión de Colab analizada y aplicada.", "success");
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  });
+
+  // Arranque inicial
+  loadSessions();
+  loadExoticStatus();
+  window.FitsViewer.render();
+})();

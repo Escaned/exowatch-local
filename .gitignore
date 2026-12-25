@@ -1,0 +1,15 @@
+# Secretos y entorno local
+.env
+.venv/
+.venv-exotic/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Datos de sesiones locales
+data/
+*.zip
+
+# Archivos temporales de sistema
+.syncmetadata
+Thumbs.db

@@ -1,0 +1,31 @@
+{
+  "default_telescope": "MicroObservatory",
+  "aavso": {
+    "mode": "exosite_assisted",
+    "max_package_mb": 2.0,
+    "max_files": 10,
+    "api_base_url": "https://api.aavso.org/v2/api",
+    "api_submit_path": "/observations/exoplanets/",
+    "api_dry_run": true,
+    "exosite_submit_url": "https://app.aavso.org/exosite/submit",
+    "exosite_login_url": "https://app.aavso.org/accounts/login/"
+  },
+  "exotic": {
+    "repo_url": "https://github.com/rzellem/EXOTIC.git",
+    "branch": "michael_fitzgeralds_wonderful_branch_of_magic",
+    "colab_notebook_path": "EXOTIC_Standard (2).ipynb",
+    "cli_template": "exotic -red {inits_file} -ov",
+    "output_subdirs": {
+      "aavso": "AAVSO_Files",
+      "working": "working_artifacts",
+      "diagnostics": "Diagnostics"
+    }
+  },
+  "nasa_archive": {
+    "tap_url": "https://exoplanetarchive.ipac.caltech.edu/TAP/sync"
+  },
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8000
+  }
+}
