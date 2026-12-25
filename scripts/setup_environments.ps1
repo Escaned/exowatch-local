@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Prepara los dos entornos aislados para la Plataforma de Detección de Exoplanetas:
     1. .venv        -> Aplicación Web Local (FastAPI + FITS + Playwright + cliente AAVSO)
@@ -18,8 +18,13 @@ Set-Location $ProjectRoot
 Write-Host "=== Plataforma de Detección de Exoplanetas (EXOTIC + AAVSO) ===" -ForegroundColor Cyan
 
 if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
-    Write-Error "No se encontró 'uv'. Instálalo desde https://docs.astral.sh/uv/ antes de ejecutar este script."
-    exit 1
+    Write-Host "`n'uv' no está instalado. Instalándolo automáticamente..." -ForegroundColor Yellow
+    irm https://astral.sh/uv/install.ps1 | iex
+    $env:Path = "$env:USERPROFILE\.local\bin;$env:Path"
+    if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
+        Write-Error "No se pudo encontrar 'uv' tras instalarlo. Reinicia la terminal o instálalo desde https://docs.astral.sh/uv/."
+        exit 1
+    }
 }
 
 # 1. Entorno de la aplicación web (.venv)
@@ -44,6 +49,8 @@ if (-not $SkipExotic) {
     $ExoticSpec = "git+https://github.com/rzellem/EXOTIC.git@$ExoticBranch"
     Write-Host "Instalando $ExoticSpec ..." -ForegroundColor Cyan
     uv pip install --python .venv-exotic\Scripts\python.exe --upgrade $ExoticSpec
+    Write-Host "Aplicando parche preventivo de cabeceras WCS (astropy 8.x)..." -ForegroundColor Yellow
+    & .venv-exotic\Scripts\python.exe scripts\patch_exotic_wcs.py .venv-exotic
 } else {
     Write-Host "`n[2/3] Omitida la instalación de .venv-exotic (-SkipExotic)." -ForegroundColor DarkGray
 }

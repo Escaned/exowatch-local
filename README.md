@@ -21,7 +21,24 @@ Aplicación web local construida con **FastAPI** y frontend interactivo en espa�
 
 ---
 
-## Instalación
+## Instalación en otro PC (Windows)
+
+1. Instala **Git** y clona el repositorio:
+   ```powershell
+   git clone https://github.com/Escaned/exowatch-local.git
+   cd exowatch-local
+   ```
+2. Haz doble clic en **`scripts\install.bat`** (o ejecuta `scripts\setup_environments.ps1 -InstallPlaywrightBrowser`).
+   - Instala `uv` automáticamente si no está presente.
+   - Crea `.venv` (FastAPI, `scipy`, `astropy`, `playwright` + Chromium) y `.venv-exotic` (Python 3.12 + EXOTIC).
+   - Aplica automáticamente el parche preventivo de `wcs.fits` para `astropy 8.x`.
+   - Crea `.env` a partir de `.env.example`.
+3. Introduce tu `AAVSO_PRIMARY_OBSCODE` y `AAVSO_API_TOKEN` en `.env` o desde la pestaña **Ajustes y Colab**.
+4. Arranca la app con doble clic en **`scripts\start_app.bat`** y abre **http://127.0.0.1:8000**.
+
+---
+
+## Instalación (Referencia manual)
 
 1. Abre PowerShell en la carpeta del proyecto y ejecuta el script de configuración de entornos:
 

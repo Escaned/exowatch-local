@@ -235,6 +235,20 @@ def install_or_update_exotic(repo_url: str, branch: str) -> dict[str, Any]:
     spec = f"git+{repo_url}@{branch}"
     cmd = ["uv", "pip", "install", "--python", execs["python_path"], "--upgrade", spec]
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    patch_note = ""
+    if proc.returncode == 0:
+        patch_script = BASE_DIR / "scripts" / "patch_exotic_wcs.py"
+        if patch_script.is_file():
+            try:
+                p_res = subprocess.run(
+                    [execs["python_path"], str(patch_script), str(BASE_DIR / ".venv-exotic")],
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+                patch_note = f"\n{p_res.stdout.strip()}" if p_res.stdout.strip() else ""
+            except Exception:
+                pass
     return {
         "ok": proc.returncode == 0,
         "command": " ".join(cmd),
@@ -243,6 +257,6 @@ def install_or_update_exotic(repo_url: str, branch: str) -> dict[str, Any]:
             if proc.returncode == 0
             else "Error al actualizar EXOTIC en .venv-exotic."
         ),
-        "stdout": proc.stdout[-4000:],
+        "stdout": (proc.stdout + patch_note)[-4000:],
         "stderr": proc.stderr[-4000:],
     }
