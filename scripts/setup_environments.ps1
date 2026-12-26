@@ -17,22 +17,52 @@ Set-Location $ProjectRoot
 
 Write-Host "=== Plataforma de Detección de Exoplanetas (EXOTIC + AAVSO) ===" -ForegroundColor Cyan
 
-if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
-    Write-Host "`n'uv' no está instalado. Instalándolo automáticamente..." -ForegroundColor Yellow
-    irm https://astral.sh/uv/install.ps1 | iex
-    $env:Path = "$env:USERPROFILE\.local\bin;$env:Path"
-    if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
-        Write-Error "No se pudo encontrar 'uv' tras instalarlo. Reinicia la terminal o instálalo desde https://docs.astral.sh/uv/."
+$UseUv = $false
+if (Get-Command uv -ErrorAction SilentlyContinue) {
+    $UseUv = $true
+} else {
+    Write-Host "`n'uv' no está instalado. Intentando instalarlo automáticamente..." -ForegroundColor Yellow
+    try {
+        irm https://astral.sh/uv/install.ps1 | iex
+        $env:Path = "$env:USERPROFILE\.local\bin;$env:Path"
+    } catch {
+        Write-Host "No se pudo descargar 'uv' con irm. Intentando continuar con Python + pip estándar..." -ForegroundColor DarkYellow
+    }
+    if (Get-Command uv -ErrorAction SilentlyContinue) {
+        $UseUv = $true
+    } elseif (Get-Command winget -ErrorAction SilentlyContinue) {
+        Write-Host "Intentando instalar 'uv' con winget..." -ForegroundColor Yellow
+        winget install --id=astral-sh.uv -e --silent --accept-source-agreements --accept-package-agreements | Out-Null
+        $env:Path = "$env:USERPROFILE\.local\bin;$env:LOCALAPPDATA\Microsoft\WinGet\Links;$env:Path"
+        if (Get-Command uv -ErrorAction SilentlyContinue) { $UseUv = $true }
+    }
+}
+
+if ($UseUv) {
+    Write-Host "Usando gestor de paquetes: uv" -ForegroundColor Green
+} else {
+    if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
+        Write-Error "No se encontró ni 'uv' ni 'python'. Instala Python 3.12+ desde https://www.python.org/downloads/ y vuelve a ejecutar."
         exit 1
     }
+    Write-Host "Usando gestor de paquetes de respaldo: python + pip" -ForegroundColor Yellow
 }
 
 # 1. Entorno de la aplicación web (.venv)
 Write-Host "`n[1/3] Creando/actualizando entorno de la aplicación (.venv)..." -ForegroundColor Yellow
 if (-not (Test-Path ".venv")) {
-    uv venv .venv --python 3.12
+    if ($UseUv) {
+        uv venv .venv --python 3.12
+    } else {
+        python -m venv .venv
+    }
 }
-uv pip install --python .venv\Scripts\python.exe -r requirements.txt
+if ($UseUv) {
+    uv pip install --python .venv\Scripts\python.exe -r requirements.txt
+} else {
+    & .venv\Scripts\python.exe -m pip install --upgrade pip
+    & .venv\Scripts\python.exe -m pip install -r requirements.txt
+}
 
 if ($InstallPlaywrightBrowser) {
     Write-Host "`nInstalando Chromium para subida asistida a AAVSO ExoSite..." -ForegroundColor Yellow
@@ -43,12 +73,22 @@ if ($InstallPlaywrightBrowser) {
 if (-not $SkipExotic) {
     Write-Host "`n[2/3] Creando/actualizando entorno científico EXOTIC (.venv-exotic, Python 3.12)..." -ForegroundColor Yellow
     if (-not (Test-Path ".venv-exotic")) {
-        uv venv .venv-exotic --python 3.12
+        if ($UseUv) {
+            uv venv .venv-exotic --python 3.12
+        } else {
+            python -m venv .venv-exotic
+        }
     }
-    uv pip install --python .venv-exotic\Scripts\python.exe --upgrade setuptools wheel
     $ExoticSpec = "git+https://github.com/rzellem/EXOTIC.git@$ExoticBranch"
     Write-Host "Instalando $ExoticSpec ..." -ForegroundColor Cyan
-    uv pip install --python .venv-exotic\Scripts\python.exe --upgrade $ExoticSpec
+    if ($UseUv) {
+        uv pip install --python .venv-exotic\Scripts\python.exe --upgrade setuptools wheel
+        uv pip install --python .venv-exotic\Scripts\python.exe --upgrade $ExoticSpec
+    } else {
+        & .venv-exotic\Scripts\python.exe -m ensurepip --upgrade
+        & .venv-exotic\Scripts\python.exe -m pip install --upgrade pip setuptools wheel
+        & .venv-exotic\Scripts\python.exe -m pip install --upgrade $ExoticSpec
+    }
     Write-Host "Aplicando parche preventivo de cabeceras WCS (astropy 8.x)..." -ForegroundColor Yellow
     & .venv-exotic\Scripts\python.exe scripts\patch_exotic_wcs.py .venv-exotic
 } else {

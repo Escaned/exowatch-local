@@ -233,7 +233,12 @@ def install_or_update_exotic(repo_url: str, branch: str) -> dict[str, Any]:
         }
 
     spec = f"git+{repo_url}@{branch}"
-    cmd = ["uv", "pip", "install", "--python", execs["python_path"], "--upgrade", spec]
+    import shutil
+
+    if shutil.which("uv"):
+        cmd = ["uv", "pip", "install", "--python", execs["python_path"], "--upgrade", spec]
+    else:
+        cmd = [execs["python_path"], "-m", "pip", "install", "--upgrade", spec]
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
     patch_note = ""
     if proc.returncode == 0:
