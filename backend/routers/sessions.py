@@ -281,12 +281,34 @@ def api_auto_detect_stars(session_id: str, body: AutoDetectStarsRequest):
         geom = get_fits_geometry(fits_path, telescope=session.get("telescope", "MicroObservatory"))
         has_wcs = geom.get("source") == "Science image FITS WCS"
 
-        plate_error: str | None = None
+        plate_errors: list[str] = []
         if not has_wcs and ra_deg is not None and dec_deg is not None:
+            nominal_scale = 5.2 if session.get("telescope") == "MicroObservatory" else 0.7
+
+            # 1º: NextAstro (mismo solver TAN-SIP oficial que usa EXOTIC)
+            try:
+                from backend.services.platesolve_service import solve_field_with_nextastro
+
+                solved_na = solve_field_with_nextastro(
+                    fits_path=fits_path,
+                    ra0_deg=float(ra_deg),
+                    dec0_deg=float(dec_deg),
+                    nominal_scale_arcsec=nominal_scale,
+                    aavso_comps=aavso_comps,
+                    num_comps=body.num_comps,
+                )
+                if solved_na.get("solved"):
+                    solved_na["notes"] = [n for n in solved_na.get("notes", []) if n]
+                    return solved_na
+                if solved_na.get("reason"):
+                    plate_errors.append(f"NextAstro: {solved_na['reason']}")
+            except Exception as exc:
+                plate_errors.append(f"NextAstro: {exc}")
+
+            # 2º: Respaldo local con plate-solving geométrico contra Gaia DR3
             try:
                 from backend.services.platesolve_service import solve_field_against_gaia
 
-                nominal_scale = 5.2 if session.get("telescope") == "MicroObservatory" else 0.7
                 solved = solve_field_against_gaia(
                     fits_path=fits_path,
                     ra0_deg=float(ra_deg),
@@ -297,11 +319,12 @@ def api_auto_detect_stars(session_id: str, body: AutoDetectStarsRequest):
                 )
                 if solved.get("solved"):
                     return solved
-                plate_error = solved.get("reason")
+                if solved.get("reason"):
+                    plate_errors.append(f"Gaia DR3: {solved['reason']}")
             except Exception as exc:
-                plate_error = str(exc)
+                plate_errors.append(f"Gaia DR3: {exc}")
 
-        # 2. Usar WCS existente (o respaldo local si el plate-solving no coincidió)
+        # 3º: Usar WCS existente (o respaldo local si ambos solvers fallaron)
         res = auto_detect_target_and_comps(
             fits_path=fits_path,
             ra_deg=ra_deg,
@@ -309,8 +332,8 @@ def api_auto_detect_stars(session_id: str, body: AutoDetectStarsRequest):
             aavso_comps=aavso_comps,
             num_comps=body.num_comps,
         )
-        if plate_error:
-            res.setdefault("notes", []).insert(0, f"Aviso plate-solving Gaia DR3: {plate_error}")
+        for msg in reversed(plate_errors):
+            res.setdefault("notes", []).insert(0, f"Aviso plate-solving {msg}")
         return res
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Error en autodetección: {exc}")

@@ -365,7 +365,12 @@
       const compLabels = (res.comp_details || [])
         .map((c, idx) => `C${idx + 1}: <code>${JSON.stringify(c.coords)}</code>${c.label ? ` (${c.label})` : ""}`)
         .join(" · ");
-      notesBox.innerHTML = `<strong>${res.target_source === "gaia_dr3_platesolve" ? "✅ Plate-solving real Gaia DR3" : "Autodetección completada"}:</strong> Objetivo <code>${JSON.stringify(res.target_coords)}</code><br/>${compLabels ? `<strong>Comparaciones:</strong> ${compLabels}<br/>` : ""}${(res.notes || []).join(" · ")}<br/><span class="muted">Las marcas verdes (OBJ) y ámbar (C1–C${res.comp_coords.length}) ya están pintadas en la imagen del telescopio.</span>`;
+      const titleLabel = res.target_source === "nextastro_platesolve"
+        ? "✅ Plate-solving NextAstro (oficial EXOTIC)"
+        : res.target_source === "gaia_dr3_platesolve"
+          ? "✅ Plate-solving Gaia DR3"
+          : "⚠ Respaldo sin WCS (verifica visualmente)";
+      notesBox.innerHTML = `<strong>${titleLabel}:</strong> Objetivo <code>${JSON.stringify(res.target_coords)}</code><br/>${compLabels ? `<strong>Comparaciones:</strong> ${compLabels}<br/>` : ""}${(res.notes || []).join(" · ")}<br/><span class="muted">Las marcas verdes (OBJ) y ámbar (C1–C${res.comp_coords.length}) ya están pintadas en la imagen del telescopio.</span>`;
       toast(`Detectados objetivo ${JSON.stringify(res.target_coords)} y ${res.comp_coords.length} estrellas de comparación.`, "success");
     } catch (err) {
       toast(err.message, "error");

@@ -352,3 +352,159 @@ def solve_field_against_gaia(
             f"{len(comp_coords)} estrella(s) de comparación confirmadas contra Gaia DR3 / AAVSO VSP.",
         ],
     }
+
+
+def solve_field_with_nextastro(
+    fits_path: str | Path,
+    ra0_deg: float,
+    dec0_deg: float,
+    nominal_scale_arcsec: float = 5.2,
+    aavso_comps: list[dict[str, Any]] | None = None,
+    num_comps: int = 5,
+    margin: int = 18,
+) -> dict[str, Any]:
+    """Resuelve la placa usando NextAstro (el mismo solver TAN-SIP oficial de EXOTIC)."""
+    import subprocess
+    import tempfile
+
+    from astropy.io import fits  # type: ignore
+    from astropy.wcs import WCS  # type: ignore
+
+    from backend.config import resolve_exotic_executables
+
+    path = Path(fits_path)
+    execs = resolve_exotic_executables()
+    if not execs.get("python_path"):
+        return {"solved": False, "reason": "Entorno .venv-exotic no disponible para usar NextAstro."}
+
+    # Caché local del wcs.fits resuelto por nombre+tamaño
+    ensure_runtime_dirs()
+    cache_dir = DATA_DIR / "cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    safe_stem = "".join(c if c.isalnum() or c in "-_" else "_" for c in path.name)[-60:]
+    cached_wcs = cache_dir / f"wcs_{safe_stem}_{path.stat().st_size}.fits"
+
+    if not cached_wcs.is_file():
+        with tempfile.TemporaryDirectory() as td:
+            wa = Path(td) / "working_artifacts"
+            wa.mkdir(parents=True, exist_ok=True)
+            script = (
+                "from pathlib import Path; "
+                "from exotic.api.plate_solution import NextAstroPlateSolution; "
+                f"s = NextAstroPlateSolution(file={str(path)!r}, directory={td!r}, "
+                f"ra={float(ra0_deg)!r}, dec={float(dec0_deg)!r}, "
+                f"pixel_scale={float(nominal_scale_arcsec)!r}, suppress_fail_warning=True); "
+                "res = s.plate_solution(); "
+                "print('RESULT:', str(res) if res else 'NONE')"
+            )
+            proc = subprocess.run(
+                [execs["python_path"], "-c", script],
+                capture_output=True,
+                text=True,
+                timeout=90,
+            )
+            wcs_out = wa / "wcs.fits"
+            if proc.returncode != 0 or not wcs_out.is_file():
+                err = (proc.stderr or proc.stdout or "").strip()[-300:]
+                return {"solved": False, "reason": f"NextAstro no pudo resolver la placa ({err})."}
+            cached_wcs.write_bytes(wcs_out.read_bytes())
+
+    data, _ = _open_fits_data_and_header(path)
+    height, width = data.shape
+
+    with fits.open(cached_wcs, memmap=False) as hdul:
+        wcs_hdr = hdul[0].header
+    wcs_sky = WCS(wcs_hdr).celestial
+    if not wcs_sky.has_celestial:
+        return {"solved": False, "reason": "El wcs.fits devuelto por NextAstro no contiene WCS celestial."}
+
+    px_t, py_t = wcs_sky.world_to_pixel_values(float(ra0_deg), float(dec0_deg))
+    px_t, py_t = float(px_t), float(py_t)
+    if not (math.isfinite(px_t) and math.isfinite(py_t) and 0 <= px_t < width and 0 <= py_t < height):
+        return {
+            "solved": False,
+            "reason": f"NextAstro situó el objetivo fuera de la imagen ({px_t:.1f}, {py_t:.1f}).",
+        }
+
+    cent_t = compute_star_centroid(path, px_t, py_t, box_radius=10)
+    target_coords = [cent_t["x"], cent_t["y"]]
+
+    # Estrellas de comparación oficiales AAVSO VSP proyectadas con el WCS TAN-SIP exacto
+    comp_coords: list[list[int]] = []
+    comp_details: list[dict[str, Any]] = []
+    blocked = [(float(target_coords[0]), float(target_coords[1]))]
+    min_sep = 20.0
+
+    def _try_add(s_ra: float, s_dec: float, source: str, label: str = "") -> None:
+        if len(comp_coords) >= num_comps:
+            return
+        px, py = wcs_sky.world_to_pixel_values(float(s_ra), float(s_dec))
+        px, py = float(px), float(py)
+        if not (math.isfinite(px) and math.isfinite(py)):
+            return
+        if not (margin <= px < width - margin and margin <= py < height - margin):
+            return
+        if any(math.hypot(px - bx, py - by) < min_sep for bx, by in blocked):
+            return
+        cent = compute_star_centroid(path, px, py, box_radius=10)
+        if cent["snr_approx"] < 5.0:
+            return
+        coords = [cent["x"], cent["y"]]
+        comp_coords.append(coords)
+        blocked.append((float(coords[0]), float(coords[1])))
+        comp_details.append({
+            "coords": coords,
+            "source": source,
+            "label": label,
+            "snr": float(cent["snr_approx"]),
+            "ra": round(float(s_ra), 6),
+            "dec": round(float(s_dec), 6),
+        })
+
+    if aavso_comps:
+        from astropy.coordinates import Angle  # type: ignore
+
+        for star in aavso_comps:
+            try:
+                raw_ra, raw_dec = star.get("ra"), star.get("dec")
+                if raw_ra is None or raw_dec is None:
+                    continue
+                s_ra = Angle(str(raw_ra), unit="hourangle").degree if (":" in str(raw_ra) or " " in str(raw_ra)) else float(raw_ra)
+                s_dec = Angle(str(raw_dec), unit="degree").degree if (":" in str(raw_dec) or " " in str(raw_dec)) else float(raw_dec)
+                _try_add(s_ra, s_dec, "aavso_vsp_nextastro", str(star.get("auid", star.get("label", ""))))
+            except Exception:
+                continue
+
+    if len(comp_coords) < num_comps:
+        try:
+            gaia_stars = fetch_gaia_dr3_stars(ra0_deg, dec0_deg, radius_deg=0.75, max_mag=13.5, limit=80)
+            for gs in sorted(gaia_stars, key=lambda s: abs(s["mag"] - 11.8)):
+                if len(comp_coords) >= num_comps:
+                    break
+                _try_add(gs["ra"], gs["dec"], "gaia_dr3_nextastro", f"G={gs['mag']:.2f}")
+        except Exception:
+            pass
+
+    pscale = wcs_hdr.get("PSCALE")
+    prot = wcs_hdr.get("PSROT")
+    prms = wcs_hdr.get("PSRMS")
+    pnstar = wcs_hdr.get("PSNSTAR")
+
+    return {
+        "solved": True,
+        "target_coords": target_coords,
+        "target_source": "nextastro_platesolve",
+        "comp_coords": comp_coords,
+        "comp_details": comp_details,
+        "matched_stars": int(pnstar) if pnstar is not None else None,
+        "rms_pixels": round(float(prms), 2) if prms is not None else None,
+        "pixel_scale_arcsec": round(float(pscale), 3) if pscale is not None else None,
+        "rotation_deg": round(float(prot), 2) if prot is not None else None,
+        "wcs_used": True,
+        "notes": [
+            f"Plate-solving NextAstro (TAN-SIP oficial EXOTIC): {pnstar or '?'} estrellas, RMS {float(prms):.2f} px." if prms is not None else "Plate-solving NextAstro completado.",
+            f"Escala: {float(pscale):.2f}\"/px · Rotación: {float(prot):.1f}°." if (pscale is not None and prot is not None) else "",
+            f"Objetivo proyectado en píxeles: {target_coords}.",
+            f"{len(comp_coords)} estrella(s) de comparación confirmadas contra AAVSO VSP / Gaia DR3.",
+        ],
+    }
