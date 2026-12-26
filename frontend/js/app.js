@@ -53,8 +53,11 @@
     }
     const s = state.activeSession;
     $("activeSessionPill").textContent = `${s.name} · [${s.status}]`;
-    $("nasaPlanetInput").value = s.planet_name || "";
-    $("hostStarInput").value = (s.planet_name || "").replace(/\s+[a-z]$/i, "").trim();
+    const pName = (s.planet_name || "").trim();
+    const hostFromParams = (s.planetary_params && s.planetary_params["Host Star Name"]) ? String(s.planetary_params["Host Star Name"]).trim() : "";
+    const hostStar = hostFromParams || pName.replace(/\s+[b-z]$/i, "").trim();
+    $("nasaPlanetInput").value = pName;
+    $("hostStarInput").value = hostStar;
     if ($("obsDateInput")) $("obsDateInput").value = s.observation_date || "";
   }
 
@@ -220,8 +223,20 @@
       state.pendingObsDate = fields.observation_date;
       if ($("obsDateInput")) $("obsDateInput").value = fields.observation_date;
     }
-    if (fields.planet_name && !$("sessPlanet").value) $("sessPlanet").value = fields.planet_name;
-    if (fields.suggested_name && !$("sessName").value) $("sessName").value = fields.suggested_name;
+    const planetOnly = (fields.planet_name || "").trim();
+    const hostOnly = (fields.host_star || planetOnly.replace(/\s+[b-z]$/i, "")).trim();
+    if (planetOnly) {
+      $("sessPlanet").value = planetOnly;
+      $("nasaPlanetInput").value = planetOnly;
+      const now = new Date();
+      const yyyy = now.getFullYear();
+      const mm = String(now.getMonth() + 1).padStart(2, "0");
+      const dd = String(now.getDate()).padStart(2, "0");
+      $("sessName").value = `${planetOnly} (${yyyy}-${mm}-${dd})`;
+    }
+    if (hostOnly) {
+      $("hostStarInput").value = hostOnly;
+    }
     if (fields.primary_obscode && !$("sessObscode").value) $("sessObscode").value = fields.primary_obscode;
     if (fields.telescope) {
       const sel = $("sessTelescope");

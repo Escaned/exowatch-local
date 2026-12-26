@@ -366,11 +366,15 @@ def _parse_readme_text(text: str) -> dict[str, str]:
         r"^\s*-?\s*OBJECT\s*[:=]\s*(.+)$",
         r"^\s*-?\s*TARGET\s*(?:NAME)?\s*[:=]\s*(.+)$",
         r"^\s*-?\s*PLANET\s*(?:NAME)?\s*[:=]\s*(.+)$",
+        r"^\s*-?\s*NAME\s+OF\s+(?:PROJECT|OBJECT|TARGET)\s*(?:OBSERVED)?\s*[:=]\s*(.+)$",
     ])
     if obj:
-        # Normalizar: si readme.txt trae 'WASP-43' sin la letra del planeta, añadir ' b'
-        result["host_star"] = re.sub(r"\s+[b-z]$", "", obj, flags=re.IGNORECASE).strip()
-        result["planet_name"] = obj if re.search(r"\s+[b-z]$", obj, re.IGNORECASE) else f"{obj} b"
+        # Limpiar posibles paréntesis o espacios extra y separar estrella anfitriona vs exoplaneta
+        clean_obj = re.sub(r"\s*\([^)]*\)\s*$", "", obj).strip()
+        host_star = re.sub(r"\s+[b-z]$", "", clean_obj, flags=re.IGNORECASE).strip()
+        planet_name = clean_obj if re.search(r"\s+[b-z]$", clean_obj, re.IGNORECASE) else f"{clean_obj} b"
+        result["host_star"] = host_star
+        result["planet_name"] = planet_name
 
     date_obs = _find([
         r"^\s*-?\s*DATE[-_ ]?OBS\s*[:=]\s*([0-9]{4}-[0-9]{2}-[0-9]{2})",
@@ -405,10 +409,11 @@ def _parse_readme_text(text: str) -> dict[str, str]:
         else:
             result["telescope"] = tel
 
-    if obj and date_obs:
-        result["suggested_name"] = f"{obj} {date_obs}"
-    elif obj:
-        result["suggested_name"] = obj
+    from datetime import date as _date
+
+    today_str = _date.today().isoformat()
+    if result.get("planet_name"):
+        result["suggested_name"] = f"{result['planet_name']} ({today_str})"
 
     return result
 
