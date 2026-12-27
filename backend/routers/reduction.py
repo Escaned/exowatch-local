@@ -245,7 +245,18 @@ def api_get_run_status(session_id: str):
         found = locate_exotic_outputs(session["output_dir"])
         if any(found.values()) and not session.get("outputs"):
             session["outputs"] = found
+        # Si el servidor se reinició mientras estaba en RUNNING, restaurar estado coherente
+        if session.get("status") == "RUNNING":
+            has_core = bool(found.get("aavso_txt") or found.get("lightcurve_png"))
+            session["status"] = "PENDING_REVIEW" if has_core else "READY"
             save_session(session)
+        # Recuperar últimos logs guardados en disco si existen
+        log_path = Path(session["output_dir"]) / "exotic_run.log"
+        if not job["logs"] and log_path.is_file():
+            try:
+                job["logs"] = log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-500:]
+            except Exception:
+                pass
     return {"job": job, "session_status": session["status"], "outputs": session.get("outputs", {})}
 
 

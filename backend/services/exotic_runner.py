@@ -179,23 +179,37 @@ def start_exotic_job(session_id: str, inits_path: str | Path, output_dir: str | 
         _RUN_JOBS[session_id] = job_state
 
     def _worker() -> None:
+        import os
+
+        run_env = os.environ.copy()
+        run_env["PYTHONUNBUFFERED"] = "1"
+        run_env["PYTHONIOENCODING"] = "utf-8"
+        log_file_path = Path(output_dir) / "exotic_run.log"
         try:
+            log_file_path.parent.mkdir(parents=True, exist_ok=True)
             proc = subprocess.Popen(
                 cmd,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 bufsize=1,
+                env=run_env,
             )
             with _JOBS_LOCK:
                 job_state["process"] = proc
 
             assert proc.stdout is not None
-            for line in proc.stdout:
-                with _JOBS_LOCK:
-                    job_state["logs"].append(line.rstrip("\n"))
-                    if len(job_state["logs"]) > 2000:
-                        job_state["logs"] = job_state["logs"][-1500:]
+            with log_file_path.open("w", encoding="utf-8") as lf:
+                for line in proc.stdout:
+                    clean_line = line.rstrip("\r\n")
+                    lf.write(clean_line + "\n")
+                    lf.flush()
+                    with _JOBS_LOCK:
+                        job_state["logs"].append(clean_line)
+                        if len(job_state["logs"]) > 2000:
+                            job_state["logs"] = job_state["logs"][-1500:]
 
             rc = proc.wait()
             outputs = locate_exotic_outputs(output_dir)

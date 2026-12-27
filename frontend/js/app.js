@@ -20,6 +20,12 @@
   function switchTab(tabName) {
     document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabName));
     document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabName}`));
+    if (tabName === "run" && state.activeSession) {
+      pollRunStatus();
+      if (!state.runPollTimer) {
+        state.runPollTimer = setInterval(pollRunStatus, 2500);
+      }
+    }
     if (tabName === "review" && state.activeSession) {
       window.ReviewPanel.load(state.activeSession.id);
     }
