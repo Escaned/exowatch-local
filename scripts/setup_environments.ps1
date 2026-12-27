@@ -71,7 +71,38 @@ if ($InstallPlaywrightBrowser) {
 
 # 2. Entorno científico EXOTIC (.venv-exotic, Python 3.12)
 if (-not $SkipExotic) {
-    Write-Host "`n[2/3] Creando/actualizando entorno científico EXOTIC (.venv-exotic, Python 3.12)..." -ForegroundColor Yellow
+    # Comprobar Microsoft C++ Build Tools (requerido en Windows para compilar ultranest)
+    Write-Host "`n[2/3] Comprobando Microsoft C++ Build Tools (necesario para ultranest)..." -ForegroundColor Yellow
+    $HasCppTools = $false
+    if (Get-Command cl.exe -ErrorAction SilentlyContinue) {
+        $HasCppTools = $true
+    } else {
+        $VsWhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+        if (Test-Path $VsWhere) {
+            $FoundVC = & $VsWhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            if ($FoundVC) { $HasCppTools = $true }
+        }
+    }
+
+    if ($HasCppTools) {
+        Write-Host "Microsoft C++ Build Tools detectado." -ForegroundColor Green
+    } else {
+        Write-Host "No se detectó Microsoft C++ Build Tools. Intentando instalarlo automáticamente con winget..." -ForegroundColor Yellow
+        if (Get-Command winget -ErrorAction SilentlyContinue) {
+            winget install --id Microsoft.VisualStudio.2022.BuildTools -e --accept-source-agreements --accept-package-agreements --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+            if ($LASTEXITCODE -eq 0) {
+                Write-Host "Microsoft C++ Build Tools instalado correctamente." -ForegroundColor Green
+            } else {
+                Write-Host "AVISO: winget no pudo completar la instalación de C++ Build Tools (código $LASTEXITCODE)." -ForegroundColor DarkYellow
+                Write-Host "Instálalo manualmente desde https://visualstudio.microsoft.com/visual-cpp-build-tools/ marcando 'Desarrollo para el escritorio con C++'." -ForegroundColor DarkYellow
+            }
+        } else {
+            Write-Host "AVISO: No se encontró 'winget'. Instala Microsoft C++ Build Tools manualmente desde:" -ForegroundColor DarkYellow
+            Write-Host "https://visualstudio.microsoft.com/visual-cpp-build-tools/ (marca 'Desarrollo para el escritorio con C++')." -ForegroundColor DarkYellow
+        }
+    }
+
+    Write-Host "Creando/actualizando entorno científico EXOTIC (.venv-exotic, Python 3.12)..." -ForegroundColor Yellow
     if (-not (Test-Path ".venv-exotic")) {
         if ($UseUv) {
             uv venv .venv-exotic --python 3.12

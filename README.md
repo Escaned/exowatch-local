@@ -29,7 +29,8 @@ Aplicación web local construida con **FastAPI** y frontend interactivo en espa�
    cd exowatch-local
    ```
 2. Haz doble clic en **`scripts\install.bat`** (o ejecuta `scripts\setup_environments.ps1 -InstallPlaywrightBrowser`).
-   - Instala `uv` automáticamente si no está presente.
+   - Usa `uv` (o lo instala automáticamente); si no está disponible, usa `python -m venv` + `pip`.
+   - Comprueba e instala automáticamente **Microsoft C++ Build Tools** (vía `winget`) si falta, necesario en Windows para compilar `ultranest`.
    - Crea `.venv` (FastAPI, `scipy`, `astropy`, `playwright` + Chromium) y `.venv-exotic` (Python 3.12 + EXOTIC).
    - Aplica automáticamente el parche preventivo de `wcs.fits` para `astropy 8.x`.
    - Crea `.env` a partir de `.env.example`.
