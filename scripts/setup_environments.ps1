@@ -89,7 +89,12 @@ if (-not $SkipExotic) {
     } else {
         Write-Host "No se detectó Microsoft C++ Build Tools. Intentando instalarlo automáticamente con winget..." -ForegroundColor Yellow
         if (Get-Command winget -ErrorAction SilentlyContinue) {
-            winget install --id Microsoft.VisualStudio.2022.BuildTools -e --accept-source-agreements --accept-package-agreements --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+            Write-Host "Instalando Visual Studio BuildTools 2022 (se abrirá una barra de progreso)..." -ForegroundColor Yellow
+            winget install --id Microsoft.VisualStudio.2022.BuildTools -e --accept-source-agreements --accept-package-agreements --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "Reintentando con Visual Studio BuildTools (Microsoft.VisualStudio.BuildTools)..." -ForegroundColor Yellow
+                winget install --id Microsoft.VisualStudio.BuildTools -e --accept-source-agreements --accept-package-agreements --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+            }
             if ($LASTEXITCODE -eq 0) {
                 Write-Host "Microsoft C++ Build Tools instalado correctamente." -ForegroundColor Green
             } else {
