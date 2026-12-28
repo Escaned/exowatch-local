@@ -5,8 +5,10 @@
     planetaryParams: {},
     nasaCoords: { ra: null, dec: null },
     pendingObsDate: "",
+    userProfile: { observer_name: "", primary_obscode: "" },
     runPollTimer: null,
   };
+  window.AppUserProfile = state.userProfile;
 
   const $ = (id) => document.getElementById(id);
 
@@ -213,6 +215,7 @@
       });
       state.pendingObsDate = "";
       $("createSessionForm").reset();
+      applyDefaultUserProfileToForms(true);
       await activateSession(res.session.id);
     } catch (err) {
       toast(err.message, "error");
@@ -371,6 +374,18 @@
 
   async function runAutoDetectStars() {
     if (!state.activeSession) return toast("Activa primero una sesión.", "error");
+    const btn = $("autoDetectBtn");
+    const notesBox = $("autoDetectNotes");
+    const originalHtml = btn ? btn.innerHTML : "✨ Autodetectar estrellas ahora";
+    if (btn) {
+      btn.disabled = true;
+      btn.classList.add("loading");
+      btn.innerHTML = `<span class="btn-spinner" aria-hidden="true"></span>Autodetectando...`;
+    }
+    if (notesBox) {
+      notesBox.classList.remove("hidden");
+      notesBox.innerHTML = `<span class="btn-spinner" aria-hidden="true"></span>Buscando estrella objetivo y comparaciones (NextAstro / Gaia DR3)...`;
+    }
     try {
       const payload = { num_comps: 5, use_aavso_vsp: true };
       if (state.nasaCoords.ra !== null) payload.ra_deg = state.nasaCoords.ra;
@@ -381,7 +396,6 @@
         body: JSON.stringify(payload),
       });
       window.FitsViewer.setCoords(res.target_coords, res.comp_coords);
-      const notesBox = $("autoDetectNotes");
       notesBox.classList.remove("hidden");
       const compLabels = (res.comp_details || [])
         .map((c, idx) => `C${idx + 1}: <code>${JSON.stringify(c.coords)}</code>${c.label ? ` (${c.label})` : ""}`)
@@ -394,7 +408,17 @@
       notesBox.innerHTML = `<strong>${titleLabel}:</strong> Objetivo <code>${JSON.stringify(res.target_coords)}</code><br/>${compLabels ? `<strong>Comparaciones:</strong> ${compLabels}<br/>` : ""}${(res.notes || []).join(" · ")}<br/><span class="muted">Las marcas verdes (OBJ) y ámbar (C1–C${res.comp_coords.length}) ya están pintadas en la imagen del telescopio.</span>`;
       toast(`Detectados objetivo ${JSON.stringify(res.target_coords)} y ${res.comp_coords.length} estrellas de comparación.`, "success");
     } catch (err) {
+      if (notesBox) {
+        notesBox.classList.remove("hidden");
+        notesBox.innerHTML = `<strong>Error en autodetección:</strong> ${err.message}`;
+      }
       toast(err.message, "error");
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.classList.remove("loading");
+        btn.innerHTML = originalHtml;
+      }
     }
   }
 
@@ -551,10 +575,63 @@
     window.location.href = `/api/sessions/${state.activeSession.id}/certificate/download`;
   });
 
+  function applyDefaultUserProfileToForms(forceObscode = false) {
+    const { observer_name, primary_obscode } = state.userProfile;
+    const sessObs = $("sessObscode");
+    if (sessObs && primary_obscode && (forceObscode || !sessObs.value.trim())) {
+      sessObs.value = primary_obscode;
+    }
+    const revInput = $("reviewerNameInput");
+    if (revInput && observer_name && !revInput.value.trim()) {
+      revInput.value = observer_name;
+    }
+    const certInput = $("certNameInput");
+    if (certInput && observer_name && !certInput.value.trim()) {
+      certInput.value = observer_name;
+    }
+  }
+
+  function renderUpdateAlert(res) {
+    const pill = $("updateAlertPill");
+    const banner = $("updateAlertBanner");
+    if (!pill || !banner) return;
+    if (res && res.ok && res.update_available) {
+      const fromSha = (res.installed_commit || "?").slice(0, 8);
+      const toSha = (res.latest_commit || "?").slice(0, 8);
+      const dateStr = res.latest_commit_date ? ` (${res.latest_commit_date.slice(0, 10)})` : "";
+      const msgStr = res.latest_commit_message ? ` — ${res.latest_commit_message}` : "";
+      pill.classList.remove("hidden");
+      banner.classList.remove("hidden");
+      banner.innerHTML = `<strong>⚠ Actualización disponible de EXOTIC (Colab / GitHub):</strong> <code>${fromSha}</code> → <code>${toSha}</code>${dateStr}${msgStr}. Pulsa <strong>Actualizar EXOTIC en .venv-exotic</strong> para instalarla.`;
+    } else {
+      pill.classList.add("hidden");
+      banner.classList.add("hidden");
+      banner.innerHTML = "";
+    }
+  }
+
+  async function checkUpdatesOnStartup() {
+    try {
+      const res = await apiJson("/api/exotic/check-updates");
+      renderUpdateAlert(res);
+    } catch (_) {
+      // No bloquear ni molestar si no hay conexión al arrancar
+    }
+  }
+
+  if ($("updateAlertPill")) {
+    $("updateAlertPill").addEventListener("click", () => switchTab("settings"));
+  }
+
   // Ajustes AAVSO & Sincronización Colab
   async function loadAavsoConfig() {
     try {
       const { config } = await apiJson("/api/aavso/config");
+      state.userProfile.observer_name = config.observer_name || "";
+      state.userProfile.primary_obscode = config.primary_obscode || "";
+      window.AppUserProfile = state.userProfile;
+
+      if ($("cfgObserverName")) $("cfgObserverName").value = config.observer_name || "";
       $("cfgObscode").value = config.primary_obscode || "";
       $("cfgSecObscodes").value = config.secondary_obscodes || "";
       $("cfgMode").value = config.mode || "exosite_assisted";
@@ -566,6 +643,7 @@
         : "(Sin token configurado)";
       $("submitModeSelect").value = config.mode || "exosite_assisted";
       $("submitDryRunToggle").checked = Boolean(config.api_dry_run);
+      applyDefaultUserProfileToForms(false);
     } catch (err) {
       toast(err.message, "error");
     }
@@ -575,6 +653,7 @@
     e.preventDefault();
     try {
       const payload = {
+        observer_name: $("cfgObserverName") ? $("cfgObserverName").value.trim() : "",
         primary_obscode: $("cfgObscode").value.trim(),
         secondary_obscodes: $("cfgSecObscodes").value.trim(),
         mode: $("cfgMode").value,
@@ -592,6 +671,7 @@
       });
       $("cfgApiToken").value = "";
       await loadAavsoConfig();
+      applyDefaultUserProfileToForms(true);
       toast("Configuración de AAVSO guardada.", "success");
     } catch (err) {
       toast(err.message, "error");
@@ -630,6 +710,7 @@
       $("syncOutput").textContent = "Consultando GitHub...";
       try {
         const res = await apiJson("/api/exotic/check-updates");
+        renderUpdateAlert(res);
         $("syncOutput").textContent = JSON.stringify(res, null, 2);
         toast(res.message, res.update_available ? "info" : (res.ok ? "success" : "error"));
       } catch (err) {
@@ -664,6 +745,7 @@
       });
       $("syncOutput").textContent = JSON.stringify(res, null, 2);
       loadExoticStatus();
+      checkUpdatesOnStartup();
       toast(res.install_result?.message || "Proceso finalizado.", res.install_result?.ok ? "success" : "error");
     } catch (err) {
       $("syncOutput").textContent = err.message;
@@ -688,7 +770,9 @@
   });
 
   // Arranque inicial
+  loadAavsoConfig();
   loadSessions();
   loadExoticStatus();
+  checkUpdatesOnStartup();
   window.FitsViewer.render();
 })();

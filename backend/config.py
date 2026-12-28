@@ -104,6 +104,7 @@ def get_aavso_runtime_config() -> dict[str, Any]:
     token = os.getenv("AAVSO_API_TOKEN", "").strip()
     return {
         "mode": aavso.get("mode", "exosite_assisted"),
+        "observer_name": os.getenv("AAVSO_OBSERVER_NAME", "").strip(),
         "primary_obscode": os.getenv("AAVSO_PRIMARY_OBSCODE", "").strip(),
         "secondary_obscodes": os.getenv("AAVSO_SECONDARY_OBSCODES", "").strip(),
         "api_base_url": os.getenv("AAVSO_API_BASE_URL", aavso.get("api_base_url", "https://api.aavso.org/v2/api")).rstrip("/"),

@@ -68,6 +68,8 @@ def api_update_aavso_config(body: AAVSOConfigUpdateRequest):
         env_patch["AAVSO_EXOSITE_LOGIN_URL"] = body.exosite_login_url
     if body.max_package_mb is not None:
         settings_patch["max_package_mb"] = body.max_package_mb
+    if body.observer_name is not None:
+        env_patch["AAVSO_OBSERVER_NAME"] = body.observer_name.strip()
     if body.primary_obscode is not None:
         env_patch["AAVSO_PRIMARY_OBSCODE"] = body.primary_obscode.strip()
     if body.secondary_obscodes is not None:

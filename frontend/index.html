@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ExoWatch Local — Detección de Exoplanetas (EXOTIC + AAVSO)</title>
-  <link rel="stylesheet" href="/static/css/styles.css?v=2" />
+  <link rel="stylesheet" href="/static/css/styles.css?v=10" />
 </head>
 <body>
   <header class="topbar">
@@ -22,7 +22,10 @@
       <button class="tab-btn" data-tab="review">4. Valoración y AAVSO</button>
       <button class="tab-btn" data-tab="settings">Ajustes y Colab</button>
     </nav>
-    <div class="active-session-pill" id="activeSessionPill">Sin sesión activa</div>
+    <div class="topbar-status">
+      <button type="button" id="updateAlertPill" class="update-alert-pill hidden" title="Hay una nueva versión de EXOTIC disponible en GitHub">● Actualización EXOTIC disponible</button>
+      <div class="active-session-pill" id="activeSessionPill">Sin sesión activa</div>
+    </div>
   </header>
 
   <main class="container">
@@ -348,8 +351,11 @@
           <h2>Configuración de API AAVSO</h2>
           <p class="muted">El token se guarda únicamente en tu archivo local <code>.env</code> y nunca se incrusta en <code>inits.json</code> ni en paquetes exportados.</p>
           <form id="aavsoConfigForm" class="form-stack">
+            <label>Nombre del observador
+              <input type="text" id="cfgObserverName" placeholder="Tu nombre completo (se usará en Valoración y Certificado)" />
+            </label>
             <div class="row-2">
-              <label>Observer Code Primario
+              <label>Código AAVSO
                 <input type="text" id="cfgObscode" placeholder="Ej. ZRE" />
               </label>
               <label>Observer Codes Secundarios
@@ -386,6 +392,7 @@
         <div class="card">
           <h2>Sincronizador con Google Colab (EXOTIC)</h2>
           <p class="muted">Cuando se publique una nueva versión de <code>EXOTIC_Standard.ipynb</code>, súbela aquí o pulsa sincronizar para detectar cambios de rama y actualizar <code>.venv-exotic</code>.</p>
+          <div id="updateAlertBanner" class="update-alert-banner hidden" role="alert"></div>
           <div id="exoticSyncStatus" class="info-banner">Cargando estado de EXOTIC y Colab...</div>
           <div class="form-stack mt-12">
             <label>Subir nueva versión del notebook (.ipynb)
@@ -404,7 +411,7 @@
   </main>
 
   <script src="/static/js/fits_viewer.js?v=2"></script>
-  <script src="/static/js/review_panel.js?v=2"></script>
-  <script src="/static/js/app.js?v=8"></script>
+  <script src="/static/js/review_panel.js?v=9"></script>
+  <script src="/static/js/app.js?v=10"></script>
 </body>
 </html>

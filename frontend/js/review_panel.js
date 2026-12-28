@@ -120,7 +120,17 @@ window.ReviewPanel = (() => {
     submitBtn.disabled = !approved;
     zipBtn.disabled = !approved;
 
-    if (review.reviewer_name) document.getElementById("reviewerNameInput").value = review.reviewer_name;
+    const defaultName = (window.AppUserProfile && window.AppUserProfile.observer_name) || "";
+    const reviewerInput = document.getElementById("reviewerNameInput");
+    if (review.reviewer_name) {
+      reviewerInput.value = review.reviewer_name;
+    } else if (defaultName && !reviewerInput.value.trim()) {
+      reviewerInput.value = defaultName;
+    }
+    const certInput = document.getElementById("certNameInput");
+    if (certInput && defaultName && !certInput.value.trim()) {
+      certInput.value = defaultName;
+    }
     if (review.notes) document.getElementById("reviewNotesInput").value = review.notes;
     document.querySelectorAll(".rev-check").forEach((cb) => {
       cb.checked = Boolean((review.checklist || {})[cb.dataset.key]);

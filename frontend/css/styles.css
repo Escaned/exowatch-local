@@ -62,6 +62,37 @@ body {
 .tab-btn:hover { color: var(--text); background: var(--surface); }
 .tab-btn.active { background: var(--surface-2); color: #fff; border-color: var(--primary); }
 
+.topbar-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.update-alert-pill {
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.2);
+  border: 1px solid var(--danger);
+  color: #fecaca;
+  cursor: pointer;
+}
+.update-alert-pill:hover {
+  background: rgba(239, 68, 68, 0.35);
+}
+
+.update-alert-banner {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: rgba(239, 68, 68, 0.16);
+  border: 1px solid var(--danger);
+  color: #fecaca;
+  font-size: 0.86rem;
+}
+
 .active-session-pill {
   font-size: 0.78rem;
   padding: 6px 12px;
@@ -133,6 +164,21 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--p
 .btn.success { background: var(--success); border-color: var(--success); color: #06210f; }
 .btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
 .btn.ghost { background: transparent; }
+.btn.loading { opacity: 0.85; cursor: wait; }
+.btn-spinner {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-top-color: #fff;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: -2px;
+  animation: btn-spin 0.75s linear infinite;
+}
+@keyframes btn-spin {
+  to { transform: rotate(360deg); }
+}
 .mode-btn.active, .chart-tab.active { border-color: var(--primary); background: rgba(79, 140, 255, 0.2); }
 
 .muted { color: var(--muted); font-size: 0.84rem; margin: 0 0 8px; }

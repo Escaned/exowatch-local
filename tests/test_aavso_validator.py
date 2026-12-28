@@ -119,3 +119,30 @@ def test_generate_participation_certificate_offline(tmp_path: Path):
     assert cert_path.stat().st_size > 1000
     assert res["observer_name"] == "Ana Pérez"
 
+
+def test_observer_name_and_code_config_persistence(tmp_path: Path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import backend.config as cfg
+    from backend.main import app
+
+    tmp_env = tmp_path / ".env"
+    monkeypatch.setattr(cfg, "ENV_PATH", tmp_env)
+    monkeypatch.delenv("AAVSO_OBSERVER_NAME", raising=False)
+    monkeypatch.delenv("AAVSO_PRIMARY_OBSCODE", raising=False)
+
+    client = TestClient(app)
+    res_put = client.put(
+        "/api/aavso/config",
+        json={"observer_name": "Carlos Observador", "primary_obscode": "ZRE"},
+    )
+    assert res_put.status_code == 200
+    body = res_put.json()["config"]
+    assert body["observer_name"] == "Carlos Observador"
+    assert body["primary_obscode"] == "ZRE"
+
+    res_get = client.get("/api/aavso/config")
+    assert res_get.status_code == 200
+    assert res_get.json()["config"]["observer_name"] == "Carlos Observador"
+    assert res_get.json()["config"]["primary_obscode"] == "ZRE"
+

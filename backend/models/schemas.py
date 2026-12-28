@@ -64,6 +64,7 @@ class ReviewDecisionRequest(BaseModel):
 
 class AAVSOConfigUpdateRequest(BaseModel):
     mode: Literal["exosite_assisted", "rest_api_v2"] | None = None
+    observer_name: str | None = None
     primary_obscode: str | None = None
     secondary_obscodes: str | None = None
     api_base_url: str | None = None
