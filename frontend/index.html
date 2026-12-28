@@ -352,7 +352,10 @@
           <p class="muted">El token se guarda únicamente en tu archivo local <code>.env</code> y nunca se incrusta en <code>inits.json</code> ni en paquetes exportados.</p>
           <form id="aavsoConfigForm" class="form-stack">
             <label>Nombre del observador
-              <input type="text" id="cfgObserverName" placeholder="Tu nombre completo (se usará en Valoración y Certificado)" />
+              <div class="input-with-btn">
+                <input type="text" id="cfgObserverName" placeholder="Tu nombre completo (se usará en Valoración y Certificado)" />
+                <button type="submit" class="btn primary small">💾 Grabar</button>
+              </div>
             </label>
             <div class="row-2">
               <label>Código AAVSO
@@ -412,6 +415,6 @@
 
   <script src="/static/js/fits_viewer.js?v=2"></script>
   <script src="/static/js/review_panel.js?v=9"></script>
-  <script src="/static/js/app.js?v=11"></script>
+  <script src="/static/js/app.js?v=12"></script>
 </body>
 </html>

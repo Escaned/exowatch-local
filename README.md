@@ -75,22 +75,24 @@ Después abre tu navegador en: **http://127.0.0.1:8000**
      - **Procesar FITS locales (EXOTIC):** flujo completo desde tus imágenes crudas.
      - **Importar carpeta `_output` de Google Colab:** salta el cálculo y va directo a valoración y envío a AAVSO.
    - Usa **📁 Examinar...** para elegir la carpeta local con el selector nativo de Windows (`tkinter` en subproceso independiente + respaldo PowerShell).
-   - Opcionalmente selecciona el archivo **`readme.txt`** (o deja que la app lo lea sola de la carpeta) para autorrellenar **Exoplaneta** (añade automáticamente ` b` si solo viene el nombre de la estrella), **Telescopio**, **Observer Code** y **Fecha de observación (UT)**.
+   - Opcionalmente selecciona el archivo **`readme.txt`** (o deja que la app lo lea sola de la carpeta) para autorrellenar **Nombre de sesión** (`<exoplaneta> (<fecha actual del sistema>)`), **Exoplaneta** (solo el nombre del planeta), **Telescopio**, **Observer Code** y **Fecha de observación (UT)**.
+   - El **Código AAVSO** guardado en **Ajustes y Colab** se rellena automáticamente en **AAVSO Observer Code**.
    - Revisa las miniaturas de alto contraste (`asinh`, `viridis` o gris) y haz clic para ampliarlas antes de descartar.
    - Las fotos desechadas se mueven a `Bad Images/` y se muestran oscurecidas con una **`✕ DESCARTADA`** roja.
    - **Descartar/restaurar en bloque:** desactivado (recomendado) actúa solo sobre 1 foto; activado, *Descartar* quita esa foto y todas las anteriores, y *Restaurar* recupera esa y todas las posteriores.
 2. **2. Estrellas y Cartas**
-   - El campo **Exoplaneta** y la **Fecha de observación (YYYY-MM-DD)** se rellenan automáticamente desde la sesión/`readme.txt`.
+   - El campo **Exoplaneta**, **Estrella anfitriona** (sin letra de planeta) y la **Fecha de observación (YYYY-MM-DD)** se rellenan automáticamente desde la sesión/`readme.txt`.
    - Al pulsar **Cargar Cartas AAVSO / NextFinder**, si aún no hay `RA/Dec` en la sesión, el backend consulta automáticamente el **NASA Exoplanet Archive** y normaliza el nombre de la estrella anfitriona (quitando la letra del planeta para AAVSO VSP).
-   - Haz **clic directo** sobre la estrella objetivo y las estrellas de comparación (con auto-centroide por flujo opcional), **o** activa el checkbox/botón **Autodetectar estrellas** (ejecuta plate-solving real contra **Gaia DR3** con caché local en `data/cache/` y prioriza comparaciones de AAVSO VSP).
+   - Haz **clic directo** sobre la estrella objetivo y las estrellas de comparación (con **Auto-centroide por flujo** opcional), **o** activa el checkbox/botón **✨ Autodetectar estrellas ahora** (con animación spinner: usa **NextAstro TAN-SIP**, el solver oficial de EXOTIC, con respaldo **Gaia DR3** y caché local en `data/cache/`).
    - Pulsa **Guardar Coordenadas y Generar `inits.json`**.
 3. **3. Ejecutar EXOTIC**
    - Comprueba automáticamente que haya al menos `5` imágenes FITS activas (ideal >20).
-   - Lanza `exotic -red inits.json -ov` dentro de `.venv-exotic` con registros en vivo y botón para cancelar.
+   - Lanza `exotic -red inits.json -ov` dentro de `.venv-exotic` con salida sin buffer (`PYTHONUNBUFFERED=1`), guardada en `exotic_run.log`, con animación fluida continua de la línea `Thinking | / - \` en una sola línea (sin saltos) y recuperación automática del estado `RUNNING` si el servidor se reinicia.
    - Solo marca la ejecución como `COMPLETED` si realmente se generó `AAVSO_*.txt` o `FinalLightCurve_*.png`.
 4. **4. Valoración y AAVSO**
    - Inspecciona la curva de luz interactiva (leída de `AAVSO_*.txt`), `FinalLightCurve`, `FOV` y `Triangle`.
    - Revisa las métricas y advertencias automáticas (ej. `#OBSCODE` válido).
+   - **Nombre / Código del revisor** y **Tu nombre** (Certificado de Participación) se autorrellenan con tu **Nombre del observador** guardado en **Ajustes y Colab**.
    - Marca la lista de comprobación y pulsa **Aprobar para AAVSO** (o **Rechazar** para mantener el envío bloqueado).
    - Una vez aprobado, podrás:
      - Generar/descargar el **paquete ZIP validado (`< 2 MB`, máx. 10 archivos)**.
@@ -98,9 +100,10 @@ Después abre tu navegador en: **http://127.0.0.1:8000**
      - Probar o ejecutar el adaptador **AAVSO REST API v2** (en modo `dry_run` por defecto).
    - Opcionalmente genera y descarga el **Certificado de Participación (PNG)**.
 5. **Ajustes y Colab**
-   - Gestiona credenciales AAVSO (`Observer Code`, `API Token`, URLs y modo por defecto).
-   - Prueba la conexión contra AAVSO API v2.
-   - Sube nuevas versiones de `EXOTIC_Standard.ipynb` para detectar cambios de rama y actualizar `.venv-exotic` en un clic.
+   - Guarda **Nombre del observador** (`AAVSO_OBSERVER_NAME`, botón **💾 Grabar**), **Código AAVSO**, `API Token`, URLs y modo por defecto en `.env`.
+   - Prueba la conexión real contra AAVSO API v2.
+   - Comprueba automáticamente al arrancar si hay nuevos commits de EXOTIC en GitHub y muestra un **aviso en rojo** en la barra superior y en esta pestaña cuando hay una actualización disponible.
+   - Muestra la **versión exacta y el commit SHA** instalado en `.venv-exotic`, permite comprobar/actualizar desde GitHub y subir nuevas versiones de `EXOTIC_Standard.ipynb`.
 
 ---
 

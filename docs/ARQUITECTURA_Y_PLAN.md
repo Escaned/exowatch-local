@@ -51,8 +51,13 @@ flowchart TD
   - Detecta cambios en comandos CLI y subdirectorios (`AAVSO_Files/`, `working_artifacts/`, `Diagnostics/`).
   - Ejecuta `uv pip install --python .venv-exotic --upgrade git+https://github.com/rzellem/EXOTIC.git@<rama>`.
 - **Módulo `platesolve_service.py`**:
-  - Resuelve la placa geométricamente contra el catálogo **Gaia DR3 (ESA TAP)** con caché local en `data/cache/` y reintentos automáticos.
+  - Prioriza **NextAstro (TAN-SIP oficial de EXOTIC)** ejecutado en `.venv-exotic` con caché local de `wcs.fits` en `data/cache/`.
+  - Si NextAstro no está disponible o falla, usa **Gaia DR3 (ESA TAP)** como respaldo geométrico local con caché y reintentos automáticos.
   - Proyecta el objetivo (`RA/Dec` de NASA Exoplanet Archive) y hasta 5 estrellas de comparación oficiales de **AAVSO VSP** a coordenadas exactas de píxel `(x, y)`.
+- **Módulo `exotic_runner.py` y Perfil de Observador**:
+  - Salida sin buffer (`PYTHONUNBUFFERED=1`), persistida en `exotic_run.log`, con colapsado en una sola línea de `Thinking | / - \` (animada en frontend cada `120 ms`) y recuperación automática del estado `RUNNING`.
+  - Perfil de observador persistente en `.env` (`AAVSO_OBSERVER_NAME` y `AAVSO_PRIMARY_OBSCODE`) que autorrellena **Pantalla 1** y **Pantalla 4** (revisor y certificado).
+  - Comprobación automática de actualizaciones de EXOTIC en GitHub al arrancar (`GET /api/exotic/check-updates`) con aviso visual en rojo si `update_available === true`.
 - **Localizador Resiliente de Salidas**: Busca los resultados en las rutas canónicas y aplica patrones `glob` de respaldo (`AAVSO_*.txt`, `*LightCurve*.png`, `*FOV*.png`, `*Triangle*.png`).
 
 ---
