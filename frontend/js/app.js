@@ -7,6 +7,10 @@
     pendingObsDate: "",
     userProfile: { observer_name: "", primary_obscode: "" },
     runPollTimer: null,
+    thinkingAnimTimer: null,
+    thinkingFrameIdx: 0,
+    lastRunLogs: [],
+    lastRunStatus: "IDLE",
   };
   window.AppUserProfile = state.userProfile;
 
@@ -458,6 +462,48 @@
     }
   });
 
+  const THINKING_FRAMES = ["|", "/", "-", "\\"];
+  const THINKING_LINE_RE = /^\s*Thinking\s+[-\\|/]/;
+
+  function renderRunLogsWithSpinner() {
+    const rawLogs = state.lastRunLogs || [];
+    if (!rawLogs.length) {
+      $("runLogs").textContent = "Sin salida aún.";
+      return;
+    }
+    // Colapsar líneas Thinking consecutivas y animar la última si sigue en RUNNING
+    const compact = [];
+    for (const line of rawLogs) {
+      if (THINKING_LINE_RE.test(line) && compact.length && THINKING_LINE_RE.test(compact[compact.length - 1])) {
+        compact[compact.length - 1] = line;
+      } else {
+        compact.push(line);
+      }
+    }
+    if (state.lastRunStatus === "RUNNING" && compact.length && THINKING_LINE_RE.test(compact[compact.length - 1])) {
+      const frame = THINKING_FRAMES[state.thinkingFrameIdx % THINKING_FRAMES.length];
+      compact[compact.length - 1] = `Thinking ${frame} ...`;
+    }
+    const el = $("runLogs");
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+    el.textContent = compact.join("\n");
+    if (nearBottom) el.scrollTop = el.scrollHeight;
+  }
+
+  function syncThinkingAnimation(isRunning) {
+    if (isRunning && !state.thinkingAnimTimer) {
+      state.thinkingAnimTimer = setInterval(() => {
+        state.thinkingFrameIdx = (state.thinkingFrameIdx + 1) % THINKING_FRAMES.length;
+        if (state.lastRunLogs.length && THINKING_LINE_RE.test(state.lastRunLogs[state.lastRunLogs.length - 1])) {
+          renderRunLogsWithSpinner();
+        }
+      }, 120);
+    } else if (!isRunning && state.thinkingAnimTimer) {
+      clearInterval(state.thinkingAnimTimer);
+      state.thinkingAnimTimer = null;
+    }
+  }
+
   // Paso 3: Ejecución EXOTIC
   async function pollRunStatus() {
     if (!state.activeSession) return;
@@ -465,8 +511,10 @@
       const data = await apiJson(`/api/sessions/${state.activeSession.id}/run/status`);
       const { job, session_status } = data;
       $("runStatusBadge").textContent = `ESTADO: ${job.status} (sesión: ${session_status})`;
-      $("runLogs").textContent = (job.logs || []).join("\n") || "Sin salida aún.";
-      $("runLogs").scrollTop = $("runLogs").scrollHeight;
+      state.lastRunLogs = job.logs || [];
+      state.lastRunStatus = job.status;
+      renderRunLogsWithSpinner();
+      syncThinkingAnimation(job.status === "RUNNING");
       $("cancelRunBtn").disabled = job.status !== "RUNNING";
       if (job.status !== "RUNNING" && state.runPollTimer) {
         clearInterval(state.runPollTimer);
