@@ -201,15 +201,26 @@ def start_exotic_job(session_id: str, inits_path: str | Path, output_dir: str | 
                 job_state["process"] = proc
 
             assert proc.stdout is not None
+            import re as _re
+
+            thinking_re = _re.compile(r"^\s*Thinking\s+[-\\|/]")
             with log_file_path.open("w", encoding="utf-8") as lf:
                 for line in proc.stdout:
                     clean_line = line.rstrip("\r\n")
-                    lf.write(clean_line + "\n")
-                    lf.flush()
+                    if not clean_line.strip():
+                        continue
+                    is_thinking = bool(thinking_re.match(clean_line))
                     with _JOBS_LOCK:
-                        job_state["logs"].append(clean_line)
-                        if len(job_state["logs"]) > 2000:
-                            job_state["logs"] = job_state["logs"][-1500:]
+                        if is_thinking and job_state["logs"] and thinking_re.match(job_state["logs"][-1]):
+                            # Actualizar la misma línea in-place para efecto de barra girando sin saltar
+                            job_state["logs"][-1] = clean_line
+                        else:
+                            job_state["logs"].append(clean_line)
+                            if len(job_state["logs"]) > 2000:
+                                job_state["logs"] = job_state["logs"][-1500:]
+                            if not is_thinking:
+                                lf.write(clean_line + "\n")
+                                lf.flush()
 
             rc = proc.wait()
             outputs = locate_exotic_outputs(output_dir)
