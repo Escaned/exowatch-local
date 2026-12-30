@@ -29,6 +29,7 @@ class AutoDetectStarsRequest(BaseModel):
     ra_deg: float | None = None
     dec_deg: float | None = None
     use_aavso_vsp: bool = True
+    exclude_coords: list[list[int]] = Field(default_factory=list)
 from backend.services.nasa_archive import lookup_planet_parameters
 from backend.services.session_store import (
     create_session,
@@ -296,6 +297,7 @@ def api_auto_detect_stars(session_id: str, body: AutoDetectStarsRequest):
                     nominal_scale_arcsec=nominal_scale,
                     aavso_comps=aavso_comps,
                     num_comps=body.num_comps,
+                    exclude_coords=body.exclude_coords,
                 )
                 if solved_na.get("solved"):
                     solved_na["notes"] = [n for n in solved_na.get("notes", []) if n]
@@ -316,6 +318,7 @@ def api_auto_detect_stars(session_id: str, body: AutoDetectStarsRequest):
                     nominal_scale_arcsec=nominal_scale,
                     aavso_comps=aavso_comps,
                     num_comps=body.num_comps,
+                    exclude_coords=body.exclude_coords,
                 )
                 if solved.get("solved"):
                     return solved
@@ -331,6 +334,7 @@ def api_auto_detect_stars(session_id: str, body: AutoDetectStarsRequest):
             dec_deg=dec_deg,
             aavso_comps=aavso_comps,
             num_comps=body.num_comps,
+            exclude_coords=body.exclude_coords,
         )
         for msg in reversed(plate_errors):
             res.setdefault("notes", []).insert(0, f"Aviso plate-solving {msg}")

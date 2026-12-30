@@ -11,6 +11,8 @@
     thinkingFrameIdx: 0,
     lastRunLogs: [],
     lastRunStatus: "IDLE",
+    lastAutoDetect: null,
+    excludedComps: [],
   };
   window.AppUserProfile = state.userProfile;
 
@@ -113,6 +115,9 @@
     state.activeSession = data.session;
     state.planetaryParams = data.session.planetary_params || {};
     state.nasaCoords = { ra: null, dec: null };
+    state.excludedComps = [];
+    state.lastAutoDetect = null;
+    if ($("autoDetectNotes")) $("autoDetectNotes").classList.add("hidden");
     if (state.planetaryParams["Planet Name"]) {
       const banner = $("nasaParamsSummary");
       banner.classList.remove("hidden");
@@ -376,6 +381,102 @@
     }
   });
 
+  function renderAutoDetectSummary() {
+    const notesBox = $("autoDetectNotes");
+    const res = state.lastAutoDetect;
+    if (!notesBox || !res) return;
+    notesBox.classList.remove("hidden");
+    const titleLabel = res.target_source === "nextastro_platesolve"
+      ? "✅ Plate-solving NextAstro (oficial EXOTIC)"
+      : res.target_source === "gaia_dr3_platesolve"
+        ? "✅ Plate-solving Gaia DR3"
+        : "⚠ Respaldo sin WCS (verifica visualmente)";
+
+    const details = res.comp_details || [];
+    const chipsHtml = (res.comp_coords || [])
+      .map((coords, idx) => {
+        const meta = details[idx] || {};
+        const labelText = meta.label ? ` (${meta.label})` : "";
+        return `<span class="comp-chip"><strong>C${idx + 1}</strong> <code>${JSON.stringify(coords)}</code>${labelText} <button type="button" class="comp-replace-btn" data-replace-idx="${idx}" title="Descartar esta estrella y elegir otra en su lugar">↻ Cambiar</button></span>`;
+      })
+      .join("");
+
+    const excludedNote = state.excludedComps.length
+      ? `<span class="muted"> · ${state.excludedComps.length} descartada(s)</span> <button type="button" class="link-btn" id="resetExcludedCompsBtn">Resetear descartadas</button>`
+      : "";
+
+    notesBox.innerHTML = `
+      <strong>${titleLabel}:</strong> Objetivo <code>${JSON.stringify(res.target_coords)}</code>${excludedNote}
+      <div class="comp-chips">${chipsHtml || '<span class="muted">Sin comparaciones.</span>'}</div>
+      ${(res.notes || []).join(" · ")}<br/>
+      <span class="muted">Pulsa <strong>↻ Cambiar</strong> en cualquier comparación que no te guste para sustituirla por otra automáticamente.</span>
+    `;
+
+    notesBox.querySelectorAll("[data-replace-idx]").forEach((btn) => {
+      btn.addEventListener("click", () => replaceCompStar(parseInt(btn.dataset.replaceIdx, 10), btn));
+    });
+    const resetBtn = $("resetExcludedCompsBtn");
+    if (resetBtn) {
+      resetBtn.addEventListener("click", () => {
+        state.excludedComps = [];
+        toast("Lista de estrellas descartadas limpiada.", "info");
+        renderAutoDetectSummary();
+      });
+    }
+  }
+
+  async function replaceCompStar(idx, btnEl) {
+    if (!state.activeSession || !state.lastAutoDetect) return;
+    const oldCoords = state.lastAutoDetect.comp_coords[idx];
+    if (!oldCoords) return;
+
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = "…";
+    }
+
+    // Añadir la estrella rechazada a la lista de exclusiones
+    state.excludedComps.push([oldCoords[0], oldCoords[1]]);
+    const keptComps = state.lastAutoDetect.comp_coords.filter((_, i) => i !== idx);
+    const excludeAll = [...keptComps, ...state.excludedComps];
+
+    try {
+      const payload = {
+        num_comps: 1,
+        use_aavso_vsp: true,
+        exclude_coords: excludeAll,
+      };
+      if (state.nasaCoords.ra !== null) payload.ra_deg = state.nasaCoords.ra;
+      if (state.nasaCoords.dec !== null) payload.dec_deg = state.nasaCoords.dec;
+
+      const res = await apiJson(`/api/sessions/${state.activeSession.id}/fits/auto-detect`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      if (!res.comp_coords || !res.comp_coords.length) {
+        toast("No se encontraron más estrellas de comparación disponibles en el campo.", "error");
+        renderAutoDetectSummary();
+        return;
+      }
+
+      const newCoords = res.comp_coords[0];
+      const newDetail = (res.comp_details && res.comp_details[0]) || { coords: newCoords, source: "replacement" };
+
+      state.lastAutoDetect.comp_coords[idx] = newCoords;
+      state.lastAutoDetect.comp_details = state.lastAutoDetect.comp_details || [];
+      state.lastAutoDetect.comp_details[idx] = newDetail;
+
+      window.FitsViewer.setCoords(state.lastAutoDetect.target_coords, state.lastAutoDetect.comp_coords);
+      renderAutoDetectSummary();
+      toast(`C${idx + 1} reemplazada: ${JSON.stringify(oldCoords)} → ${JSON.stringify(newCoords)}.`, "success");
+    } catch (err) {
+      toast(err.message, "error");
+      renderAutoDetectSummary();
+    }
+  }
+
   async function runAutoDetectStars() {
     if (!state.activeSession) return toast("Activa primero una sesión.", "error");
     const btn = $("autoDetectBtn");
@@ -391,7 +492,11 @@
       notesBox.innerHTML = `<span class="btn-spinner" aria-hidden="true"></span>Buscando estrella objetivo y comparaciones (NextAstro / Gaia DR3)...`;
     }
     try {
-      const payload = { num_comps: 5, use_aavso_vsp: true };
+      const payload = {
+        num_comps: 5,
+        use_aavso_vsp: true,
+        exclude_coords: state.excludedComps,
+      };
       if (state.nasaCoords.ra !== null) payload.ra_deg = state.nasaCoords.ra;
       if (state.nasaCoords.dec !== null) payload.dec_deg = state.nasaCoords.dec;
       const res = await apiJson(`/api/sessions/${state.activeSession.id}/fits/auto-detect`, {
@@ -399,17 +504,9 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
+      state.lastAutoDetect = res;
       window.FitsViewer.setCoords(res.target_coords, res.comp_coords);
-      notesBox.classList.remove("hidden");
-      const compLabels = (res.comp_details || [])
-        .map((c, idx) => `C${idx + 1}: <code>${JSON.stringify(c.coords)}</code>${c.label ? ` (${c.label})` : ""}`)
-        .join(" · ");
-      const titleLabel = res.target_source === "nextastro_platesolve"
-        ? "✅ Plate-solving NextAstro (oficial EXOTIC)"
-        : res.target_source === "gaia_dr3_platesolve"
-          ? "✅ Plate-solving Gaia DR3"
-          : "⚠ Respaldo sin WCS (verifica visualmente)";
-      notesBox.innerHTML = `<strong>${titleLabel}:</strong> Objetivo <code>${JSON.stringify(res.target_coords)}</code><br/>${compLabels ? `<strong>Comparaciones:</strong> ${compLabels}<br/>` : ""}${(res.notes || []).join(" · ")}<br/><span class="muted">Las marcas verdes (OBJ) y ámbar (C1–C${res.comp_coords.length}) ya están pintadas en la imagen del telescopio.</span>`;
+      renderAutoDetectSummary();
       toast(`Detectados objetivo ${JSON.stringify(res.target_coords)} y ${res.comp_coords.length} estrellas de comparación.`, "success");
     } catch (err) {
       if (notesBox) {

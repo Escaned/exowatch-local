@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ExoWatch Local — Detección de Exoplanetas (EXOTIC + AAVSO)</title>
-  <link rel="stylesheet" href="/static/css/styles.css?v=10" />
+  <link rel="stylesheet" href="/static/css/styles.css?v=15" />
 </head>
 <body>
   <header class="topbar">
@@ -342,6 +342,19 @@
         </div>
         <div id="certPreviewBox" class="asset-box hidden"></div>
       </div>
+
+      <!-- Modal explicativo para cada cuadro de métrica -->
+      <div id="metricHelpModal" class="lightbox hidden" role="dialog" aria-modal="true" aria-labelledby="metricHelpTitle">
+        <div class="help-modal-content">
+          <div class="lightbox-header">
+            <h3 id="metricHelpTitle" style="margin:0">Ayuda</h3>
+            <button type="button" class="btn ghost small" id="closeMetricHelpBtn">✕ Cerrar</button>
+          </div>
+          <div id="metricHelpValue" class="help-modal-value"></div>
+          <p id="metricHelpBody" class="help-modal-body"></p>
+          <p id="metricHelpTip" class="help-modal-tip"></p>
+        </div>
+      </div>
     </section>
 
     <!-- PESTAÑA 5: AJUSTES AAVSO Y SINCRONIZACIÓN CON GOOGLE COLAB -->
@@ -414,7 +427,7 @@
   </main>
 
   <script src="/static/js/fits_viewer.js?v=2"></script>
-  <script src="/static/js/review_panel.js?v=9"></script>
-  <script src="/static/js/app.js?v=12"></script>
+  <script src="/static/js/review_panel.js?v=15"></script>
+  <script src="/static/js/app.js?v=13"></script>
 </body>
 </html>

@@ -130,6 +130,7 @@ def solve_field_against_gaia(
     aavso_comps: list[dict[str, Any]] | None = None,
     num_comps: int = 5,
     margin: int = 18,
+    exclude_coords: list[list[int]] | None = None,
 ) -> dict[str, Any]:
     """Resuelve la placa (plate solve) de la imagen FITS contra Gaia DR3."""
     path = Path(fits_path)
@@ -284,6 +285,9 @@ def solve_field_against_gaia(
     comp_coords: list[list[int]] = []
     comp_details: list[dict[str, Any]] = []
     blocked = [(float(target_coords[0]), float(target_coords[1]))]
+    for ex in exclude_coords or []:
+        if len(ex) >= 2:
+            blocked.append((float(ex[0]), float(ex[1])))
     min_sep = 20.0
 
     def _try_add_sky_star(s_ra: float, s_dec: float, source: str, label: str = "") -> None:
@@ -362,6 +366,7 @@ def solve_field_with_nextastro(
     aavso_comps: list[dict[str, Any]] | None = None,
     num_comps: int = 5,
     margin: int = 18,
+    exclude_coords: list[list[int]] | None = None,
 ) -> dict[str, Any]:
     """Resuelve la placa usando NextAstro (el mismo solver TAN-SIP oficial de EXOTIC)."""
     import subprocess
@@ -433,6 +438,9 @@ def solve_field_with_nextastro(
     comp_coords: list[list[int]] = []
     comp_details: list[dict[str, Any]] = []
     blocked = [(float(target_coords[0]), float(target_coords[1]))]
+    for ex in exclude_coords or []:
+        if len(ex) >= 2:
+            blocked.append((float(ex[0]), float(ex[1])))
     min_sep = 20.0
 
     def _try_add(s_ra: float, s_dec: float, source: str, label: str = "") -> None:

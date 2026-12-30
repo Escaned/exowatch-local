@@ -301,6 +301,7 @@ def auto_detect_target_and_comps(
     num_comps: int = 5,
     margin: int = 20,
     min_sep: float = 22.0,
+    exclude_coords: list[list[int]] | None = None,
 ) -> dict[str, Any]:
     """Selecciona automáticamente la estrella objetivo y hasta N estrellas de comparación.
 
@@ -365,6 +366,9 @@ def auto_detect_target_and_comps(
     comp_coords: list[list[int]] = []
     comp_details: list[dict[str, Any]] = []
     blocked: list[tuple[float, float]] = [(float(target_coords[0]), float(target_coords[1]))]
+    for ex in exclude_coords or []:
+        if len(ex) >= 2:
+            blocked.append((float(ex[0]), float(ex[1])))
 
     if wcs_sky is not None and aavso_comps:
         from astropy.coordinates import Angle  # type: ignore

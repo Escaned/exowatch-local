@@ -65,7 +65,71 @@ window.ReviewPanel = (() => {
     });
   }
 
-  function renderMetrics(report) {
+  const METRIC_HELP = {
+    "Archivo": {
+      body: "Es el archivo de texto estandarizado que genera EXOTIC con todas las medidas de brillo de la estrella (fecha BJD, flujo relativo e incertidumbre). Este es el fichero principal que se sube a AAVSO sin modificar sus columnas.",
+      tip: "Consejo: comprueba que el nombre del planeta y la fecha del archivo coinciden con tu observación.",
+    },
+    "Objeto": {
+      body: "Indica el exoplaneta observado (por ejemplo, Qatar-1 b o WASP-36 b). Se lee de la cabecera del archivo AAVSO_*.txt y, si no viene allí, del nombre guardado en tu sesión.",
+      tip: "Consejo: verifica que corresponde al planeta que analizaste antes de aprobar el envío.",
+    },
+    "#OBSCODE": {
+      body: "Es tu código personal de observador de AAVSO. Permite que la base de datos te acredite la observación y te incluya en posibles artículos científicos.",
+      tip: "Consejo: si sale FALTA o N/A, configúralo en Ajustes y Colab (Código AAVSO) antes de enviar.",
+    },
+    "Puntos": {
+      body: "Número total de imágenes válidas (medidas de fotometría) que EXOTIC logró usar para construir la curva de luz tras descartar tomas defectuosas o mal alineadas.",
+      tip: "Consejo: cuantos más puntos tengas (ideal 40–100+ repartidos antes, durante y después del tránsito), más fiable será el ajuste. Con pocos puntos (<25) la curva suele tener mucho ruido.",
+    },
+    "Profundidad aprox.": {
+      body: "Estimación rápida de cuánto bajó el brillo de la estrella durante el tránsito (mediana del flujo menos el valor mínimo observado). En un tránsito típico de Júpiter caliente suele ser de 0.01 a 0.03 (1%–3%).",
+      tip: "Consejo: compárala con la curva FinalLightCurve y el error medio; si un único punto cae demasiado por ruido, este valor puede parecer mayor de lo real.",
+    },
+    "Error medio": {
+      body: "Incertidumbre fotométrica promedio de cada medida de la curva de luz. Cuanto más pequeño sea este número, más precisa es la observación.",
+      tip: "Consejo: idealmente el Error medio debe ser claramente menor que la Profundidad aprox. Si el error es mayor o parecido a la profundidad, el tránsito puede quedar oculto por el ruido.",
+    },
+    "Filtro": {
+      body: "Indica el filtro óptico utilizado en el telescopio durante la captura (según los códigos estándar de AAVSO). Por ejemplo, 'CV' significa Clear / sin filtro calibrado a banda V.",
+      tip: "Consejo: MicroObservatory suele usar 'CV' (Clear) o 'Clear'. AAVSO exige que este campo esté informado correctamente.",
+    },
+  };
+
+  function openMetricHelp(label, val) {
+    const modal = document.getElementById("metricHelpModal");
+    if (!modal) return;
+    const info = METRIC_HELP[label] || {
+      body: "Información de la observación extraída del reporte AAVSO_*.txt.",
+      tip: "",
+    };
+    document.getElementById("metricHelpTitle").textContent = label;
+    document.getElementById("metricHelpValue").textContent = `Valor actual: ${val}`;
+    document.getElementById("metricHelpBody").textContent = info.body;
+    const tipEl = document.getElementById("metricHelpTip");
+    tipEl.textContent = info.tip;
+    tipEl.style.display = info.tip ? "block" : "none";
+    modal.classList.remove("hidden");
+  }
+
+  function closeMetricHelp() {
+    const modal = document.getElementById("metricHelpModal");
+    if (modal) modal.classList.add("hidden");
+  }
+
+  const closeBtn = document.getElementById("closeMetricHelpBtn");
+  const helpModal = document.getElementById("metricHelpModal");
+  if (closeBtn) closeBtn.addEventListener("click", closeMetricHelp);
+  if (helpModal) {
+    helpModal.addEventListener("click", (e) => {
+      if (e.target === helpModal) closeMetricHelp();
+    });
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeMetricHelp();
+  });
+
+  function renderMetrics(report, session) {
     const container = document.getElementById("reviewMetrics");
     const warningsEl = document.getElementById("reviewWarnings");
     container.innerHTML = "";
@@ -76,9 +140,13 @@ window.ReviewPanel = (() => {
       return;
     }
 
+    const fallbackObject =
+      (session && (session.planet_name || (session.planetary_params && session.planetary_params["Planet Name"]))) || "";
+    const objectName = report.target_name || fallbackObject || "—";
+
     const items = [
       ["Archivo", report.file_name],
-      ["Objeto", report.target_name || "—"],
+      ["Objeto", objectName],
       ["#OBSCODE", report.obscode || "FALTA"],
       ["Puntos", report.point_count],
       ["Profundidad aprox.", report.metrics.estimated_depth ?? "—"],
@@ -89,7 +157,12 @@ window.ReviewPanel = (() => {
     items.forEach(([label, val]) => {
       const div = document.createElement("div");
       div.className = "metric-card";
-      div.innerHTML = `<div class="label">${label}</div><div class="val">${val}</div>`;
+      div.innerHTML = `
+        <button type="button" class="metric-help-btn" aria-label="¿Qué es ${label}?" title="Ver explicación de ${label}">?</button>
+        <div class="label">${label}</div>
+        <div class="val">${val}</div>
+      `;
+      div.querySelector(".metric-help-btn").addEventListener("click", () => openMetricHelp(label, val));
       container.appendChild(div);
     });
 
@@ -144,7 +217,7 @@ window.ReviewPanel = (() => {
     const { session, available_assets: assets, report } = data;
 
     updateGateUI(session);
-    renderMetrics(report);
+    renderMetrics(report, session);
     drawLightcurve(report ? report.lightcurve_points : []);
 
     const fillImg = (elId, key, alt) => {

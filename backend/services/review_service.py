@@ -92,7 +92,13 @@ def parse_aavso_report(file_path: str | Path) -> dict[str, Any]:
         "point_count": len(rows),
         "obscode": obscode,
         "has_valid_obscode": has_valid_obscode,
-        "target_name": headers.get("NAME", headers.get("OBJECT", headers.get("STAR", ""))),
+        "target_name": headers.get(
+            "NAME",
+            headers.get(
+                "OBJECT",
+                headers.get("STAR", headers.get("STAR_NAME", headers.get("PLANET", headers.get("TARGET", "")))),
+            ),
+        ),
         "filter_name": headers.get("FILTER", ""),
         "metrics": {
             "min_flux": round(min_flux, 5) if min_flux is not None else None,
