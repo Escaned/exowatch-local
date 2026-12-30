@@ -94,6 +94,38 @@ window.ReviewPanel = (() => {
       body: "Indica el filtro óptico utilizado en el telescopio durante la captura (según los códigos estándar de AAVSO). Por ejemplo, 'CV' significa Clear / sin filtro calibrado a banda V.",
       tip: "Consejo: MicroObservatory suele usar 'CV' (Clear) o 'Clear'. AAVSO exige que este campo esté informado correctamente.",
     },
+    "Cobertura (h)": {
+      body: "Duración total en horas desde la primera imagen válida hasta la última. Incluye el tiempo antes del tránsito, el tránsito en sí y el tiempo posterior (baseline).",
+      tip: "Consejo: para que EXOTIC fije bien el nivel 1.0 de la estrella, conviene tener al menos 30–60 min antes y después del tránsito (normalmente > 2.5 h en total).",
+    },
+    "Prof. robusta (p90-p10)": {
+      body: "Diferencia entre el percentil 90% y el percentil 10% del flujo. Es mucho más resistente a nubes o puntos extremos (outliers) que la fórmula simple 'mediana - mínimo'.",
+      tip: "Consejo: compárala con 'Prof. NASA esperada'. Si es muchísimo mayor, suele haber ruido o deriva atmosférica.",
+    },
+    "Prof. NASA esperada": {
+      body: "Profundidad teórica de tránsito calculada como (Rp/R*)² a partir de los parámetros oficiales del NASA Exoplanet Archive para este planeta.",
+      tip: "Consejo: si tu profundidad medida está cerca (entre 0.6× y 1.5×), la señal es coherente con el planeta real.",
+    },
+    "SNR (Prof/Error)": {
+      body: "Relación señal/ruido aproximada por punto (Profundidad ÷ Error medio). Mide si la caída del tránsito sobresale claramente sobre la incertidumbre de cada medida.",
+      tip: "Consejo: SNR ≥ 2.0 es buena; entre 1.0 y 2.0 es moderada; por debajo de 1.0 el ruido por punto supera a la caída del tránsito.",
+    },
+    "RMS / Dispersión": {
+      body: "Dispersión real estimada del flujo fuera de tránsito (mediante MAD sobre la mitad superior de los puntos) o RMS residual reportado por EXOTIC.",
+      tip: "Consejo: idealmente debería ser parecido o menor que el Error medio. Si es mucho mayor, puede haber nubes, deriva o comparaciones inestables.",
+    },
+    "Rp/R* (EXOTIC)": {
+      body: "Relación entre el radio del planeta y el radio de la estrella medida directamente por el ajuste de EXOTIC.",
+      tip: "Consejo: compárala con el valor publicado en NASA Exoplanet Archive.",
+    },
+    "χ² reducido": {
+      body: "Mide lo bien que encaja el modelo de tránsito con tus datos y barras de error.",
+      tip: "Consejo: lo ideal es un valor cercano a 1.0 (entre 0.5 y 1.8). Muy alto (>>1.5) indica ruido sistemático o errores subestimados.",
+    },
+    "T₀ (EXOTIC)": {
+      body: "Instante central del tránsito (en días julianos baricéntricos BJD_TDB) calculado por EXOTIC.",
+      tip: "Consejo: es el dato principal que los astrónomos usan para detectar variaciones en el tiempo de tránsito (TTVs).",
+    },
   };
 
   function openMetricHelp(label, val) {
@@ -132,14 +164,32 @@ window.ReviewPanel = (() => {
   function renderMetrics(report, session) {
     const container = document.getElementById("reviewMetrics");
     const warningsEl = document.getElementById("reviewWarnings");
+    const qualityEl = document.getElementById("reviewQualityBanner");
     container.innerHTML = "";
     warningsEl.classList.add("hidden");
+    if (qualityEl) {
+      qualityEl.className = "quality-banner hidden";
+      qualityEl.innerHTML = "";
+    }
 
     if (!report || report.error) {
       container.innerHTML = `<div class="metric-card"><div class="label">Reporte AAVSO</div><div class="val">No disponible</div></div>`;
       return;
     }
 
+    const q = report.quality_summary;
+    if (qualityEl && q) {
+      const cls = q.level === "ALTA" ? "high" : (q.level === "BAJA" ? "low" : "medium");
+      const icon = q.level === "ALTA" ? "🟢" : (q.level === "BAJA" ? "🔴" : "🟡");
+      const bullets = [...(q.positives || []), ...(q.issues || [])]
+        .map((t) => `<li>${t}</li>`)
+        .join("");
+      qualityEl.className = `quality-banner ${cls}`;
+      qualityEl.innerHTML = `<strong>${icon} Valoración orientativa: ${q.label}</strong>${bullets ? `<ul>${bullets}</ul>` : ""}`;
+    }
+
+    const m = report.metrics || {};
+    const fit = m.exotic_fit || {};
     const fallbackObject =
       (session && (session.planet_name || (session.planetary_params && session.planetary_params["Planet Name"]))) || "";
     const objectName = report.target_name || fallbackObject || "—";
@@ -149,10 +199,25 @@ window.ReviewPanel = (() => {
       ["Objeto", objectName],
       ["#OBSCODE", report.obscode || "FALTA"],
       ["Puntos", report.point_count],
-      ["Profundidad aprox.", report.metrics.estimated_depth ?? "—"],
-      ["Error medio", report.metrics.mean_error ?? "—"],
+      ["Cobertura (h)", m.duration_hours !== null && m.duration_hours !== undefined ? `${m.duration_hours} h` : "—"],
+      ["Prof. robusta (p90-p10)", m.robust_depth ?? "—"],
+      ["Profundidad aprox.", m.estimated_depth ?? "—"],
+      ["Prof. NASA esperada", m.expected_depth !== null && m.expected_depth !== undefined ? `${m.expected_depth}${m.depth_ratio_vs_nasa ? ` (${m.depth_ratio_vs_nasa}×)` : ""}` : "—"],
+      ["Error medio", m.mean_error ?? "—"],
+      ["RMS / Dispersión", fit.rms ?? m.rms_approx ?? "—"],
+      ["SNR (Prof/Error)", m.snr_vs_rms ?? m.snr_per_point ?? "—"],
       ["Filtro", report.filter_name || "—"],
     ];
+
+    if (fit.rp_rs !== undefined) {
+      items.push(["Rp/R* (EXOTIC)", `${fit.rp_rs}${fit.rp_rs_err ? ` ± ${fit.rp_rs_err}` : ""}`]);
+    }
+    if (fit.chi2_red !== undefined) {
+      items.push(["χ² reducido", fit.chi2_red]);
+    }
+    if (fit.tmid !== undefined) {
+      items.push(["T₀ (EXOTIC)", fit.tmid]);
+    }
 
     items.forEach(([label, val]) => {
       const div = document.createElement("div");

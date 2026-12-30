@@ -40,7 +40,10 @@ def api_get_results(session_id: str):
     aavso_txt = outputs.get("aavso_txt")
     if aavso_txt and Path(aavso_txt).is_file():
         try:
-            report = parse_aavso_report(aavso_txt)
+            report = parse_aavso_report(
+                aavso_txt,
+                planetary_params=session.get("planetary_params"),
+            )
         except Exception as exc:
             report = {"error": str(exc)}
 

@@ -43,12 +43,20 @@ def _create_sample_outputs(tmp_path: Path, obscode: str = "ZRE") -> dict[str, st
 
 def test_parse_aavso_report_and_obscode(tmp_path: Path):
     outputs = _create_sample_outputs(tmp_path, obscode="ZRE")
-    report = parse_aavso_report(outputs["aavso_txt"])
+    report = parse_aavso_report(
+        outputs["aavso_txt"],
+        planetary_params={"Ratio of Planet to Stellar Radius (Rp/Rs)": 0.15},
+    )
     assert report["obscode"] == "ZRE"
     assert report["has_valid_obscode"] is True
     assert report["point_count"] == 6
     assert report["metrics"]["estimated_depth"] is not None
     assert report["metrics"]["estimated_depth"] > 0.02
+    assert report["metrics"]["robust_depth"] is not None
+    assert report["metrics"]["duration_hours"] is not None
+    assert report["metrics"]["expected_depth"] == pytest.approx(0.0225, abs=1e-4)
+    assert report["metrics"]["snr_per_point"] is not None
+    assert report["quality_summary"]["level"] in {"ALTA", "REVISAR", "BAJA"}
     assert report["warnings"] == []
 
 
