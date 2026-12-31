@@ -160,6 +160,18 @@ def api_submit_to_aavso(session_id: str, body: AAVSOSubmitRequest):
     if result.get("ok") and not result.get("dry_run") and mode != "package_only":
         session["status"] = "SUBMITTED"
     save_session(session)
+    if result.get("ok") and not result.get("dry_run") and mode != "package_only":
+        try:
+            from backend.services.observations_db import upsert_from_session
+            from backend.services.review_service import parse_aavso_report
+
+            report = None
+            aavso_txt = (session.get("outputs") or {}).get("aavso_txt")
+            if aavso_txt and Path(aavso_txt).is_file():
+                report = parse_aavso_report(aavso_txt, planetary_params=session.get("planetary_params"))
+            upsert_from_session(session, report=report, event_type="observation.submitted", aavso_channel=mode)
+        except Exception:
+            pass
     return result
 
 

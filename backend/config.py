@@ -177,3 +177,22 @@ def resolve_exotic_executables() -> dict[str, str | None]:
         "cli_path": cli_path,
         "venv_exists": (BASE_DIR / ".venv-exotic").exists(),
     }
+
+
+def get_observations_db_config() -> dict[str, Any]:
+    """Configuración de la base de datos SQLite de observaciones y Webhook opcional."""
+    load_dotenv(ENV_PATH, override=True)
+    ensure_runtime_dirs()
+    raw_path = os.getenv("OBSERVATIONS_DB_PATH", "").strip()
+    db_path = Path(raw_path) if raw_path else (DATA_DIR / "observations.db")
+    if not db_path.is_absolute():
+        db_path = BASE_DIR / db_path
+    webhook_url = os.getenv("OBSERVATIONS_WEBHOOK_URL", "").strip()
+    webhook_secret = os.getenv("OBSERVATIONS_WEBHOOK_SECRET", "").strip()
+    return {
+        "db_path": str(db_path),
+        "is_custom_path": bool(raw_path),
+        "webhook_url": webhook_url,
+        "webhook_secret": webhook_secret,
+        "webhook_enabled": bool(webhook_url),
+    }

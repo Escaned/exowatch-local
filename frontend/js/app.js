@@ -40,8 +40,12 @@
     if (tabName === "science") {
       window.SciencePanel.load(state.activeSession ? state.activeSession.id : null, false);
     }
+    if (tabName === "history" && window.HistoryPanel) {
+      window.HistoryPanel.load();
+    }
     if (tabName === "settings") {
       loadAavsoConfig();
+      loadObsConfig();
       loadExoticStatus();
     }
   }
@@ -227,6 +231,7 @@
       });
       state.pendingObsDate = "";
       $("createSessionForm").reset();
+      if ($("duplicateCheckBanner")) $("duplicateCheckBanner").classList.add("hidden");
       applyDefaultUserProfileToForms(true);
       await activateSession(res.session.id);
     } catch (err) {
@@ -247,6 +252,44 @@
     });
   }
 
+  async function checkDuplicateObservation(planet, obsDate = "") {
+    const banner = $("duplicateCheckBanner");
+    if (!banner) return;
+    const clean = (planet || "").trim();
+    if (clean.length < 2) {
+      banner.classList.add("hidden");
+      return;
+    }
+    try {
+      const params = new URLSearchParams({ planet: clean });
+      if (obsDate) params.set("date", obsDate);
+      const res = await apiJson(`/api/observations/check?${params}`);
+      banner.classList.remove("hidden", "new", "warn", "exact");
+      if (res.level === "exact_duplicate") {
+        banner.classList.add("exact");
+        const first = res.exact_matches[0] || {};
+        banner.innerHTML = `🔴 <strong>Posible duplicado exacto:</strong> ya tienes <strong>${res.count}</strong> observación(es) de <code>${res.star_name}</code>, incluyendo la <strong>misma fecha ${res.observation_date}</strong> (estado: <code>${first.status || "?"}</code>).`;
+      } else if (res.level === "already_observed") {
+        banner.classList.add("warn");
+        const lastDate = (res.matches[0] && res.matches[0].observation_date) || "—";
+        banner.innerHTML = `🟡 <strong>Ya observado anteriormente:</strong> tienes <strong>${res.count}</strong> observación(es) de <code>${res.star_name}</code> (última: <code>${lastDate}</code>, ${res.submitted_count} enviada(s) a AAVSO). Puedes continuar si buscas seguimiento de otra noche.`;
+      } else {
+        banner.classList.add("new");
+        banner.innerHTML = `🟢 <strong>Nuevo objetivo:</strong> aún no tienes observaciones previas de <code>${clean}</code> en tu historial.`;
+      }
+    } catch (_) {
+      banner.classList.add("hidden");
+    }
+  }
+
+  if ($("sessPlanet")) {
+    let dupTimer = null;
+    $("sessPlanet").addEventListener("input", () => {
+      clearTimeout(dupTimer);
+      dupTimer = setTimeout(() => checkDuplicateObservation($("sessPlanet").value, state.pendingObsDate), 300);
+    });
+  }
+
   function applyReadmeFields(fields, sourceName = "README.txt") {
     if (!fields || !Object.keys(fields).length) return;
     if (fields.observation_date) {
@@ -263,6 +306,7 @@
       const mm = String(now.getMonth() + 1).padStart(2, "0");
       const dd = String(now.getDate()).padStart(2, "0");
       $("sessName").value = `${planetOnly} (${yyyy}-${mm}-${dd})`;
+      checkDuplicateObservation(planetOnly, state.pendingObsDate);
     }
     if (hostOnly) {
       $("hostStarInput").value = hostOnly;
@@ -872,6 +916,38 @@
         toast(res.message, res.update_available ? "info" : (res.ok ? "success" : "error"));
       } catch (err) {
         $("syncOutput").textContent = err.message;
+        toast(err.message, "error");
+      }
+    });
+  }
+
+  async function loadObsConfig() {
+    try {
+      const cfg = await apiJson("/api/observations/config");
+      if ($("cfgObsDbPath")) $("cfgObsDbPath").value = cfg.is_custom_path ? cfg.db_path : "";
+      if ($("cfgObsWebhookUrl")) $("cfgObsWebhookUrl").value = cfg.webhook_url || "";
+    } catch (_) {}
+  }
+
+  if ($("obsConfigForm")) {
+    $("obsConfigForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const payload = {
+          observations_db_path: $("cfgObsDbPath").value.trim(),
+          observations_webhook_url: $("cfgObsWebhookUrl").value.trim(),
+        };
+        const secret = $("cfgObsWebhookSecret").value.trim();
+        if (secret) payload.observations_webhook_secret = secret;
+        await apiJson("/api/observations/config", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        $("cfgObsWebhookSecret").value = "";
+        toast("Configuración de BD / Webhook guardada.", "success");
+        if (window.HistoryPanel) window.HistoryPanel.load();
+      } catch (err) {
         toast(err.message, "error");
       }
     });

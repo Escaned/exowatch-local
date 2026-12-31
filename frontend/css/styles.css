@@ -550,6 +550,29 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--p
 .science-table tr.cmp-warn td:last-child { color: #fde68a; }
 .science-table tr.cmp-bad td:last-child { color: #fca5a5; }
 
+.dup-banner {
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 0.84rem;
+  line-height: 1.4;
+  border: 1px solid var(--border);
+}
+.dup-banner.new {
+  background: rgba(34, 197, 94, 0.14);
+  border-color: var(--success);
+  color: #bbf7d0;
+}
+.dup-banner.warn {
+  background: rgba(245, 158, 11, 0.15);
+  border-color: var(--warning);
+  color: #fde68a;
+}
+.dup-banner.exact {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: var(--danger);
+  color: #fecaca;
+}
+
 .asset-box { background: #050811; border: 1px solid var(--border); border-radius: 10px; min-height: 220px; display: grid; place-items: center; overflow: hidden; padding: 6px; }
 .asset-box img { width: 100%; height: auto; max-height: 340px; object-fit: contain; }
 .lc-canvas { width: 100%; height: auto; background: #050811; border: 1px solid var(--border); border-radius: 10px; }

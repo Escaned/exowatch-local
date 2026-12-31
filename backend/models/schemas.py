@@ -86,3 +86,44 @@ class ColabSyncRequest(BaseModel):
     notebook_path: str = ""
     apply_settings: bool = True
     install_update: bool = False
+
+
+class ObservationCreateRequest(BaseModel):
+    planet_name: str = Field(..., min_length=1, max_length=120)
+    star_name: str = ""
+    constellation: str = ""
+    observation_date: str = Field(..., min_length=4, max_length=20)
+    telescope: str = "MicroObservatory"
+    filter_name: str = "CV"
+    observer_name: str = ""
+    primary_obscode: str = ""
+    status: Literal["PENDING_REVIEW", "APPROVED", "REJECTED", "SUBMITTED"] = "SUBMITTED"
+    review_notes: str = ""
+    aavso_channel: str = "manual"
+    source: str = "manual"
+    point_count: int | None = None
+    duration_hours: float | None = None
+    robust_depth: float | None = None
+    expected_depth: float | None = None
+    mean_error: float | None = None
+    rms_approx: float | None = None
+    snr: float | None = None
+    oc_minutes: float | None = None
+    quality_level: str = ""
+
+
+class ObservationUpdateRequest(BaseModel):
+    planet_name: str | None = None
+    star_name: str | None = None
+    observation_date: str | None = None
+    telescope: str | None = None
+    filter_name: str | None = None
+    status: Literal["PENDING_REVIEW", "APPROVED", "REJECTED", "SUBMITTED"] | None = None
+    review_notes: str | None = None
+    aavso_channel: str | None = None
+
+
+class ObservationsConfigUpdateRequest(BaseModel):
+    observations_db_path: str | None = None
+    observations_webhook_url: str | None = None
+    observations_webhook_secret: str | None = None

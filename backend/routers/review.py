@@ -95,6 +95,18 @@ def api_submit_review(session_id: str, body: ReviewDecisionRequest):
         checklist=body.checklist,
     )
     save_session(updated)
+    # Registrar/actualizar automáticamente en la BD de observaciones (no bloquea si falla)
+    try:
+        from backend.services.observations_db import upsert_from_session
+
+        report = None
+        aavso_txt = (updated.get("outputs") or {}).get("aavso_txt")
+        if aavso_txt and Path(aavso_txt).is_file():
+            report = parse_aavso_report(aavso_txt, planetary_params=updated.get("planetary_params"))
+        event_name = "observation.approved" if body.decision == "APPROVED" else "observation.rejected"
+        upsert_from_session(updated, report=report, event_type=event_name)
+    except Exception:
+        pass
     return {
         "ok": True,
         "status": updated["status"],
