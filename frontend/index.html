@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ExoWatch Local — Detección de Exoplanetas (EXOTIC + AAVSO)</title>
-  <link rel="stylesheet" href="/static/css/styles.css?v=16" />
+  <link rel="stylesheet" href="/static/css/styles.css?v=17" />
 </head>
 <body>
   <header class="topbar">
@@ -20,6 +20,7 @@
       <button class="tab-btn" data-tab="stars">2. Estrellas y Cartas</button>
       <button class="tab-btn" data-tab="run">3. Ejecutar EXOTIC</button>
       <button class="tab-btn" data-tab="review">4. Valoración y AAVSO</button>
+      <button class="tab-btn" data-tab="science">5. Ficha Científica</button>
       <button class="tab-btn" data-tab="settings">Ajustes y Colab</button>
     </nav>
     <div class="topbar-status">
@@ -253,7 +254,10 @@
             <h2>Valoración Científica del Usuario (Obligatoria antes de AAVSO)</h2>
             <p class="muted">Revisa la curva de luz, el FOV y las distribuciones posteriores. El envío a AAVSO permanece bloqueado hasta que apruebes explícitamente esta sesión.</p>
           </div>
-          <span class="badge large" id="reviewGateBadge">PENDIENTE DE VALORACIÓN</span>
+          <div class="actions">
+            <button type="button" class="btn secondary small" id="goToScienceBtn">Ver Ficha Científica →</button>
+            <span class="badge large" id="reviewGateBadge">PENDIENTE DE VALORACIÓN</span>
+          </div>
         </div>
         <div id="reviewWarnings" class="warning-box hidden"></div>
         <div id="reviewQualityBanner" class="quality-banner hidden"></div>
@@ -358,7 +362,57 @@
       </div>
     </section>
 
-    <!-- PESTAÑA 5: AJUSTES AAVSO Y SINCRONIZACIÓN CON GOOGLE COLAB -->
+    <!-- PESTAÑA 5: FICHA CIENTÍFICA (EXOPLANETA, ESTRELLA Y COMPARATIVA) -->
+    <section id="tab-science" class="tab-panel">
+      <div class="card mb-16">
+        <div class="card-header">
+          <div>
+            <h2>Ficha Científica y Comparativa con Datos Conocidos</h2>
+            <p class="muted">Compara los resultados obtenidos en tu observación frente a los parámetros publicados en el NASA Exoplanet Archive y explora los datos de la estrella anfitriona.</p>
+          </div>
+          <div class="actions">
+            <button type="button" class="btn secondary small" id="refreshScienceBtn">↻ Actualizar desde NASA</button>
+          </div>
+        </div>
+        <div id="scienceLoadingBanner" class="info-banner">Activa una sesión para consultar la ficha científica del exoplaneta y su estrella.</div>
+        <div id="scienceHeaderSummary" class="science-header hidden"></div>
+      </div>
+
+      <div class="card mb-16">
+        <h3>Comparativa: Tu Observación vs. NASA Exoplanet Archive</h3>
+        <div id="scienceNoObsBanner" class="warning-box hidden">
+          Aún no hay archivo <code>AAVSO_*.txt</code> en esta sesión; se muestran los valores publicados de referencia.
+        </div>
+        <div class="table-wrap">
+          <table class="science-table">
+            <thead>
+              <tr>
+                <th>Parámetro</th>
+                <th>Tu observación</th>
+                <th>Valor conocido (NASA)</th>
+                <th>Diagnóstico</th>
+              </tr>
+            </thead>
+            <tbody id="scienceComparisonBody">
+              <tr><td colspan="4" class="muted" style="text-align:center;padding:16px">Sin datos cargados todavía.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Datos Conocidos del Exoplaneta</h3>
+          <div id="sciencePlanetGrid" class="metrics-grid"></div>
+        </div>
+        <div class="card">
+          <h3>Datos de la Estrella Anfitriona</h3>
+          <div id="scienceStarGrid" class="metrics-grid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PESTAÑA 6: AJUSTES AAVSO Y SINCRONIZACIÓN CON GOOGLE COLAB -->
     <section id="tab-settings" class="tab-panel">
       <div class="grid-2">
         <div class="card">
@@ -429,6 +483,7 @@
 
   <script src="/static/js/fits_viewer.js?v=2"></script>
   <script src="/static/js/review_panel.js?v=16"></script>
-  <script src="/static/js/app.js?v=13"></script>
+  <script src="/static/js/science_panel.js?v=17"></script>
+  <script src="/static/js/app.js?v=17"></script>
 </body>
 </html>

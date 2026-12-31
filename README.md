@@ -83,7 +83,7 @@ Después abre tu navegador en: **http://127.0.0.1:8000**
 2. **2. Estrellas y Cartas**
    - El campo **Exoplaneta**, **Estrella anfitriona** (sin letra de planeta) y la **Fecha de observación (YYYY-MM-DD)** se rellenan automáticamente desde la sesión/`readme.txt`.
    - Al pulsar **Cargar Cartas AAVSO / NextFinder**, si aún no hay `RA/Dec` en la sesión, el backend consulta automáticamente el **NASA Exoplanet Archive** y normaliza el nombre de la estrella anfitriona (quitando la letra del planeta para AAVSO VSP).
-   - Haz **clic directo** sobre la estrella objetivo y las estrellas de comparación (con **Auto-centroide por flujo** opcional), **o** activa el checkbox/botón **✨ Autodetectar estrellas ahora** (con animación spinner: usa **NextAstro TAN-SIP**, el solver oficial de EXOTIC, con respaldo **Gaia DR3** y caché local en `data/cache/`).
+   - Haz **clic directo** sobre la estrella objetivo y las estrellas de comparación (con **Auto-centroide por flujo** opcional), **o** activa el checkbox/botón **✨ Autodetectar estrellas ahora** (con animación spinner: usa **NextAstro TAN-SIP**, el solver oficial de EXOTIC, con respaldo **Gaia DR3** y caché local en `data/cache/`). Cada estrella de comparación tiene un botón **`↻ Cambiar`** para sustituirla individualmente sin tocar el resto.
    - Pulsa **Guardar Coordenadas y Generar `inits.json`**.
 3. **3. Ejecutar EXOTIC**
    - Comprueba automáticamente que haya al menos `5` imágenes FITS activas (ideal >20).
@@ -91,15 +91,19 @@ Después abre tu navegador en: **http://127.0.0.1:8000**
    - Solo marca la ejecución como `COMPLETED` si realmente se generó `AAVSO_*.txt` o `FinalLightCurve_*.png`.
 4. **4. Valoración y AAVSO**
    - Inspecciona la curva de luz interactiva (leída de `AAVSO_*.txt`), `FinalLightCurve`, `FOV` y `Triangle`.
-   - Revisa las métricas y advertencias automáticas (ej. `#OBSCODE` válido).
+   - Revisa el **semáforo orientativo de calidad** (`🟢 Alta / 🟡 Revisar / 🔴 Baja`) y los cuadros de métricas científicas (`Cobertura`, `Prof. robusta`, `Prof. NASA esperada`, `RMS`, `SNR`, `#OBSCODE`, etc.), cada uno con su botón de ayuda **`?`**.
    - **Nombre / Código del revisor** y **Tu nombre** (Certificado de Participación) se autorrellenan con tu **Nombre del observador** guardado en **Ajustes y Colab**.
    - Marca la lista de comprobación y pulsa **Aprobar para AAVSO** (o **Rechazar** para mantener el envío bloqueado).
    - Una vez aprobado, podrás:
      - Generar/descargar el **paquete ZIP validado (`< 2 MB`, máx. 10 archivos)**.
      - Abrir la **subida asistida con Playwright** en `https://app.aavso.org/exosite/submit`.
      - Probar o ejecutar el adaptador **AAVSO REST API v2** (en modo `dry_run` por defecto).
-   - Opcionalmente genera y descarga el **Certificado de Participación (PNG)**.
-5. **Ajustes y Colab**
+   - Opcionalmente genera y descarga el **Certificado de Participación (PNG)** o salta a **5. Ficha Científica** con el botón **`Ver Ficha Científica →`**.
+5. **5. Ficha Científica**
+   - **Comparativa "Tu Observación vs. NASA Exoplanet Archive":** profundidad medida vs. esperada `(Rp/R*)²`, `Rp/R*`, radio físico estimado del planeta ($R_J$ y $R_\oplus$), centro del tránsito ($T_0$) y desviación **`O-C` en minutos**, y cobertura temporal vs. duración esperada.
+   - **Ficha del Exoplaneta:** clasificación divulgativa, descubrimiento (año, método, instalación), radio, masa, densidad, temperatura de equilibrio, periodo, semieje mayor, inclinación, excentricidad e insolación.
+   - **Ficha de la Estrella Anfitriona:** **constelación** (calculada con `astropy`, español + latín), **tipo espectral** y descripción, **distancia en años luz y pársecs**, magnitudes V y Gaia G, $T_\text{eff}$, radio, masa, metalicidad, $\log g$, edad, nº de planetas del sistema y enlaces directos a **NASA Archive**, **SIMBAD** y **AAVSO VSX** (con caché local en `data/cache/`).
+6. **Ajustes y Colab**
    - Guarda **Nombre del observador** (`AAVSO_OBSERVER_NAME`, botón **💾 Grabar**), **Código AAVSO**, `API Token`, URLs y modo por defecto en `.env`.
    - Prueba la conexión real contra AAVSO API v2.
    - Comprueba automáticamente al arrancar si hay nuevos commits de EXOTIC en GitHub y muestra un **aviso en rojo** en la barra superior y en esta pestaña cuando hay una actualización disponible.
@@ -141,7 +145,7 @@ EXOPLANETAS/
 ├── frontend/
 │   ├── index.html                   # Interfaz SPA en español
 │   ├── css/styles.css               # Tema astronómico oscuro responsive
-│   └── js/                          # Lógica de app, visor FITS interactivo y panel de valoración
+│   └── js/                          # app.js, fits_viewer.js, review_panel.js y science_panel.js
 └── tests/
     ├── test_colab_sync.py
     ├── test_aavso_validator.py

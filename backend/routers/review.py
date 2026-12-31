@@ -11,7 +11,12 @@ from pydantic import BaseModel
 from backend.models.schemas import ReviewDecisionRequest
 from backend.services.certificate_service import generate_participation_certificate
 from backend.services.exotic_runner import locate_exotic_outputs
-from backend.services.review_service import parse_aavso_report, record_review_decision
+from backend.services.nasa_archive import lookup_science_profile
+from backend.services.review_service import (
+    build_science_comparison,
+    parse_aavso_report,
+    record_review_decision,
+)
 from backend.services.session_store import get_session, save_session
 
 router = APIRouter(prefix="/api", tags=["review"])
@@ -131,3 +136,60 @@ def api_download_certificate(session_id: str):
         path_str = cert["certificate_path"]
 
     return FileResponse(path_str, media_type="image/png", filename=cert["certificate_name"])
+
+
+@router.get("/sessions/{session_id}/science-profile")
+def api_get_science_profile(session_id: str, refresh: bool = Query(False)):
+    """Devuelve la ficha completa del exoplaneta, su estrella y la comparativa contra tu observación."""
+    try:
+        session = get_session(session_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+    outputs = session.get("outputs") or {}
+    if session.get("output_dir") and not any(outputs.values()):
+        outputs = locate_exotic_outputs(session["output_dir"])
+        session["outputs"] = outputs
+        save_session(session)
+
+    report = None
+    aavso_txt = outputs.get("aavso_txt")
+    if aavso_txt and Path(aavso_txt).is_file():
+        try:
+            report = parse_aavso_report(
+                aavso_txt,
+                planetary_params=session.get("planetary_params"),
+            )
+        except Exception:
+            report = None
+
+    planet_query = (
+        session.get("planet_name")
+        or (session.get("planetary_params") or {}).get("Planet Name")
+        or (report or {}).get("target_name")
+        or ""
+    ).strip()
+
+    if not planet_query:
+        raise HTTPException(
+            status_code=400,
+            detail="Esta sesión no tiene nombre de exoplaneta asociado para consultar NASA Exoplanet Archive.",
+        )
+
+    try:
+        profile = lookup_science_profile(planet_query, use_cache=not refresh)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Error consultando NASA Exoplanet Archive: {exc}")
+
+    comparison = build_science_comparison(report, profile)
+
+    return {
+        "session_id": session_id,
+        "planet_name": profile["planet_name"],
+        "has_observation": report is not None,
+        "profile": profile,
+        "comparison": comparison,
+        "quality_summary": (report or {}).get("quality_summary"),
+    }

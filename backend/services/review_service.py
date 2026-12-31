@@ -365,3 +365,153 @@ def assert_session_approved(session: dict[str, Any]) -> None:
         raise PermissionError(
             "Envío bloqueado: el usuario debe revisar y APROBAR explícitamente el resultado antes de enviarlo a AAVSO."
         )
+
+
+def build_science_comparison(
+    report: dict[str, Any] | None,
+    science_profile: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    """Construye la tabla comparativa 'Tu observación vs. Datos conocidos (NASA)'."""
+    if not science_profile:
+        return []
+
+    planet = science_profile.get("planet") or {}
+    star = science_profile.get("star") or {}
+    metrics = (report or {}).get("metrics") or {}
+    fit = metrics.get("exotic_fit") or {}
+    points = (report or {}).get("lightcurve_points") or []
+
+    rows: list[dict[str, Any]] = []
+
+    # 1. Profundidad del tránsito
+    obs_depth = fit.get("fitted_depth") or metrics.get("robust_depth") or metrics.get("estimated_depth")
+    obs_depth_src = "ajuste EXOTIC" if fit.get("fitted_depth") else ("robusta p90-p10" if metrics.get("robust_depth") else "aprox.")
+    nasa_depth = planet.get("expected_depth")
+    if obs_depth is not None or nasa_depth is not None:
+        status = "neutral"
+        diag = "Sin datos suficientes para comparar."
+        if obs_depth is not None and nasa_depth:
+            ratio = obs_depth / nasa_depth
+            if 0.6 <= ratio <= 1.5:
+                status = "good"
+                diag = f"Coherente ({ratio:.2f}× del valor NASA)."
+            elif 0.35 <= ratio <= 2.2:
+                status = "warn"
+                diag = f"Desviación moderada ({ratio:.2f}× del valor NASA)."
+            else:
+                status = "bad"
+                diag = f"Muy alejada ({ratio:.2f}×); revisar ruido o comparaciones."
+        rows.append({
+            "parameter": "Profundidad del tránsito",
+            "observed": f"{obs_depth * 100:.2f}% ({obs_depth:.5f}, {obs_depth_src})" if obs_depth is not None else "—",
+            "known": f"{nasa_depth * 100:.2f}% ({nasa_depth:.5f})" if nasa_depth is not None else "—",
+            "status": status,
+            "diagnosis": diag,
+        })
+
+    # 2. Relación de radios Rp/R*
+    obs_rprs = fit.get("rp_rs")
+    if obs_rprs is None and obs_depth is not None and obs_depth > 0:
+        obs_rprs = round(math.sqrt(obs_depth), 4)
+        obs_rprs_label = f"~{obs_rprs} (desde √prof.)"
+    elif obs_rprs is not None:
+        obs_rprs_label = f"{obs_rprs}" + (f" ± {fit['rp_rs_err']}" if fit.get("rp_rs_err") else "")
+    else:
+        obs_rprs_label = "—"
+
+    nasa_rprs = planet.get("rp_rs")
+    nasa_rprs_err = planet.get("rp_rs_err")
+    if obs_rprs is not None or nasa_rprs is not None:
+        status = "neutral"
+        diag = "Sin referencia NASA."
+        if obs_rprs is not None and nasa_rprs:
+            diff_pct = ((obs_rprs - nasa_rprs) / nasa_rprs) * 100.0
+            status = "good" if abs(diff_pct) <= 20 else ("warn" if abs(diff_pct) <= 45 else "bad")
+            diag = f"Diferencia de {diff_pct:+.1f}% respecto a NASA."
+        rows.append({
+            "parameter": "Relación de radios (Rp/R*)",
+            "observed": obs_rprs_label,
+            "known": f"{nasa_rprs}" + (f" ± {nasa_rprs_err}" if nasa_rprs_err else "") if nasa_rprs is not None else "—",
+            "status": status,
+            "diagnosis": diag,
+        })
+
+    # 3. Radio físico estimado del planeta (Rp = Rp/R* * R_star)
+    st_rad_solar = star.get("radius_solar")
+    est_rad_j = None
+    est_rad_e = None
+    if obs_rprs is not None and st_rad_solar is not None:
+        # 1 R_sun = 9.73116 R_jup = 109.076 R_earth
+        est_rad_j = round(obs_rprs * st_rad_solar * 9.73116, 2)
+        est_rad_e = round(obs_rprs * st_rad_solar * 109.076, 1)
+
+    known_rad_j = planet.get("radius_jupiter")
+    known_rad_e = planet.get("radius_earth")
+    if est_rad_j is not None or known_rad_j is not None:
+        status = "neutral"
+        diag = "Estimado multiplicando tu Rp/R* por el radio de la estrella."
+        if est_rad_j is not None and known_rad_j:
+            ratio_r = est_rad_j / known_rad_j
+            status = "good" if 0.8 <= ratio_r <= 1.25 else ("warn" if 0.6 <= ratio_r <= 1.5 else "bad")
+            diag = f"{ratio_r:.2f}× del radio publicado."
+        rows.append({
+            "parameter": "Radio del planeta (Rp)",
+            "observed": f"{est_rad_j} R_J ({est_rad_e} R⊕)" if est_rad_j is not None else "—",
+            "known": f"{known_rad_j} R_J ({known_rad_e} R⊕)" if known_rad_j is not None else "—",
+            "status": status,
+            "diagnosis": diag,
+        })
+
+    # 4. Instante central del tránsito (T0) y O-C en minutos
+    obs_tmid = fit.get("tmid")
+    obs_tmid_src = "EXOTIC"
+    if obs_tmid is None and points:
+        # Estimar T0 como la media temporal del 20% de puntos más bajos
+        low_n = max(1, len(points) // 5)
+        lowest = sorted(points, key=lambda p: p["flux"])[:low_n]
+        obs_tmid = round(sum(p["time"] for p in lowest) / len(lowest), 5)
+        obs_tmid_src = "mínimo aprox."
+
+    nasa_t0 = planet.get("tranmid_bjd")
+    nasa_per = planet.get("orbital_period_days")
+    if obs_tmid is not None and nasa_t0 is not None and nasa_per and nasa_per > 0:
+        epoch = round((obs_tmid - nasa_t0) / nasa_per)
+        predicted_t0 = nasa_t0 + epoch * nasa_per
+        oc_minutes = round((obs_tmid - predicted_t0) * 24.0 * 60.0, 1)
+        abs_oc = abs(oc_minutes)
+        status = "good" if abs_oc <= 15 else ("warn" if abs_oc <= 40 else "bad")
+        diag = f"O-C = {oc_minutes:+.1f} min (época N={epoch})."
+        rows.append({
+            "parameter": "Centro del tránsito (T₀) y O-C",
+            "observed": f"BJD {obs_tmid:.5f} ({obs_tmid_src})",
+            "known": f"Predicho BJD {predicted_t0:.5f}",
+            "status": status,
+            "diagnosis": diag,
+        })
+
+    # 5. Cobertura temporal vs duración esperada del tránsito
+    obs_dur = metrics.get("duration_hours")
+    known_dur = planet.get("transit_duration_hours")
+    if obs_dur is not None or known_dur is not None:
+        status = "neutral"
+        diag = "Compara tus horas observadas con la duración del tránsito."
+        if obs_dur is not None and known_dur:
+            extra_h = round(obs_dur - known_dur, 2)
+            if extra_h >= 0.8:
+                status = "good"
+                diag = f"Cubre el tránsito + {extra_h:.2f} h de baseline."
+            elif extra_h >= 0:
+                status = "warn"
+                diag = f"Cobertura justa (+{extra_h:.2f} h de baseline)."
+            else:
+                status = "bad"
+                diag = f"Tránsito parcial ({abs(extra_h):.2f} h menos que la duración completa)."
+        rows.append({
+            "parameter": "Cobertura vs. Duración",
+            "observed": f"{obs_dur:.2f} h observadas" if obs_dur is not None else "—",
+            "known": f"{known_dur:.2f} h de tránsito" if known_dur is not None else "—",
+            "status": status,
+            "diagnosis": diag,
+        })
+
+    return rows

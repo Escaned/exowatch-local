@@ -154,3 +154,50 @@ def test_observer_name_and_code_config_persistence(tmp_path: Path, monkeypatch):
     assert res_get.json()["config"]["observer_name"] == "Carlos Observador"
     assert res_get.json()["config"]["primary_obscode"] == "ZRE"
 
+
+def test_science_profile_helpers_and_comparison(tmp_path: Path):
+    from backend.services.nasa_archive import (
+        classify_exoplanet,
+        classify_spectral_type,
+        get_constellation_from_coords,
+    )
+    from backend.services.review_service import build_science_comparison
+
+    # WASP-43 coordenadas -> Sextans (Sextante)
+    const = get_constellation_from_coords(154.9081869, -9.8064431)
+    assert const["latin"] == "Sextans"
+    assert const["spanish"] == "Sextante"
+
+    spec = classify_spectral_type("K7V", 4520.0)
+    assert spec["spectral_class"] == "K"
+    assert "naranja" in spec["description"].lower()
+
+    cls = classify_exoplanet(rad_earth=11.6, orb_period_days=0.813, eq_temp_k=1440.0)
+    assert "Júpiter" in cls and "caliente" in cls
+
+    outputs = _create_sample_outputs(tmp_path, obscode="ZRE")
+    report = parse_aavso_report(
+        outputs["aavso_txt"],
+        planetary_params={"Ratio of Planet to Stellar Radius (Rp/Rs)": 0.15},
+    )
+    mock_profile = {
+        "planet": {
+            "expected_depth": 0.0225,
+            "rp_rs": 0.15,
+            "rp_rs_err": 0.005,
+            "radius_jupiter": 1.03,
+            "radius_earth": 11.6,
+            "tranmid_bjd": 2460000.125,
+            "orbital_period_days": 1.306185,
+            "transit_duration_hours": 1.5,
+        },
+        "star": {"radius_solar": 0.67},
+    }
+    rows = build_science_comparison(report, mock_profile)
+    params = [r["parameter"] for r in rows]
+    assert "Profundidad del tránsito" in params
+    assert "Relación de radios (Rp/R*)" in params
+    assert "Radio del planeta (Rp)" in params
+    assert "Centro del tránsito (T₀) y O-C" in params
+    assert "Cobertura vs. Duración" in params
+

@@ -37,6 +37,9 @@
     if (tabName === "review" && state.activeSession) {
       window.ReviewPanel.load(state.activeSession.id);
     }
+    if (tabName === "science") {
+      window.SciencePanel.load(state.activeSession ? state.activeSession.id : null, false);
+    }
     if (tabName === "settings") {
       loadAavsoConfig();
       loadExoticStatus();
@@ -234,6 +237,15 @@
   $("refreshSessionsBtn").addEventListener("click", loadSessions);
   $("goToStarsBtn").addEventListener("click", () => switchTab("stars"));
   $("goToReviewBtn").addEventListener("click", () => switchTab("review"));
+  if ($("goToScienceBtn")) {
+    $("goToScienceBtn").addEventListener("click", () => switchTab("science"));
+  }
+  if ($("refreshScienceBtn")) {
+    $("refreshScienceBtn").addEventListener("click", () => {
+      if (!state.activeSession) return toast("Activa primero una sesión.", "error");
+      window.SciencePanel.load(state.activeSession.id, true);
+    });
+  }
 
   function applyReadmeFields(fields, sourceName = "README.txt") {
     if (!fields || !Object.keys(fields).length) return;
