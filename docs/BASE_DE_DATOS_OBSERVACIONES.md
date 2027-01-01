@@ -104,9 +104,20 @@ CREATE TABLE IF NOT EXISTS observations (
     oc_minutes REAL,
     quality_level TEXT DEFAULT '',           -- 'ALTA' | 'REVISAR' | 'BAJA'
 
-    -- Rutas de referencia (opcionales)
+    -- Telemetría horaria/atmosférica (migración suave ALTER TABLE)
+    obs_start_utc TEXT DEFAULT '',
+    obs_end_utc TEXT DEFAULT '',
+    min_alt_deg REAL,
+    max_airmass REAL,
+
+    -- Rutas y parámetros autosuficientes de la carpeta *_output (migración suave ALTER TABLE)
     aavso_report_file TEXT DEFAULT '',
     output_dir TEXT DEFAULT '',
+    lightcurve_png TEXT DEFAULT '',
+    fov_png TEXT DEFAULT '',
+    triangle_png TEXT DEFAULT '',
+    inits_json_path TEXT DEFAULT '',
+    planetary_params_json TEXT DEFAULT '',
 
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -161,7 +172,8 @@ Cuando el usuario escribe un exoplaneta, selecciona una carpeta con `readme.txt`
    - Búsqueda instantánea por estrella, exoplaneta, constelación o notas.
    - Filtros por **Estado** (`Todos`, `SUBMITTED`, `APPROVED`, `REJECTED`), **Telescopio** y conmutador de vista:
      - **Vista Agrupada por Estrella/Planeta:** 1 fila por objetivo mostrando nº total de observaciones, nº enviadas a AAVSO, primera/última fecha, mejor SNR y botón rápido *"Ver detalle"*.
-     - **Vista Tabla Completa:** todas las observaciones individuales ordenadas por fecha con estado, calidad, SNR, `O-C`, notas y acciones (*Editar notas*, *Marcar enviada a AAVSO*, *Eliminar*).
+     - **Vista Tabla Completa:** todas las observaciones individuales ordenadas por fecha con estado, calidad, SNR, `O-C`, notas y acciones (**`📊 Curvas`** para Parte 4 en modo solo consulta, **`🔬 Ficha`** para Parte 5 de esa observación concreta sin exigir sesión abierta, *Marcar enviada a AAVSO* y *Eliminar*).
+   - **Limpieza automática de Pantalla 1:** al listar sesiones (`GET /api/sessions`), si la carpeta FITS original de una sesión `local_fits` ya fue borrada (con salvaguarda de que su carpeta padre sí exista), se archiva primero en SQLite guardando rutas de `*_output` y `planetary_params_json`, y después se retira de Pantalla 1.
 3. **Acciones de datos:**
    - **+ Añadir observación antigua** (formulario modal para registrar noches pasadas hechas en Colab o enviadas antes a AAVSO).
    - **Importar CSV** (con plantilla y mapeo flexible de columnas: `planet_name`, `observation_date`, `status`, `telescope`, `filter_name`, `notes`).
@@ -185,6 +197,9 @@ Cuando el usuario escribe un exoplaneta, selecciona una carpeta con `readme.txt`
 | `POST` | `/api/observations/sync-sessions` | Importa/actualiza automáticamente las sesiones existentes en `data/sessions/` |
 | `POST` | `/api/observations/import-csv` | Importación masiva desde archivo `.csv` |
 | `GET` | `/api/observations/export.csv` | Descarga del catálogo completo (o filtrado) en formato CSV |
+| `GET` | `/api/observations/{id}/results` | Devuelve curvas, métricas, imágenes disponibles y reporte `AAVSO_*.txt` desde `*_output` (modo solo consulta para Parte 4) |
+| `GET` | `/api/observations/{id}/asset` | Sirve `lightcurve_png`, `fov_png`, `triangle_png` o `aavso_txt` directamente desde `*_output` sin depender de `data/sessions/` |
+| `GET` | `/api/observations/{id}/science-profile` | Consulta la Ficha Científica y comparativa NASA de la observación (`use_cache=not refresh`) para Parte 5 |
 
 ### Webhook Opcional (desactivado por defecto)
 Variables en `.env`:

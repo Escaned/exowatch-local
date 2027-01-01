@@ -75,13 +75,17 @@ Después abre tu navegador en: **http://127.0.0.1:8000**
      - **Procesar FITS locales (EXOTIC):** flujo completo desde tus imágenes crudas.
      - **Importar carpeta `_output` de Google Colab:** salta el cálculo y va directo a valoración y envío a AAVSO.
    - Usa **📁 Examinar...** para elegir la carpeta local con el selector nativo de Windows (`tkinter` en subproceso independiente + respaldo PowerShell).
-   - Opcionalmente selecciona el archivo **`readme.txt`** (o deja que la app lo lea sola de la carpeta) para autorrellenar **Nombre de sesión** (`<exoplaneta> (<fecha actual del sistema>)`), **Exoplaneta** (solo el nombre del planeta), **Telescopio**, **Observer Code** y **Fecha de observación (UT)**.
+   - Opcionalmente selecciona el archivo **`readme.txt`** (o deja que la app lo lea sola de la carpeta) para autorrellenar **Nombre de sesión** (`<exoplaneta> (<fecha actual del sistema>)`), **Exoplaneta** (solo el nombre del planeta), **Fecha de observación (UT)** (campo editable `#sessObsDate` que vuelve a comprobar duplicados contra el Historial mostrando las fechas previas), **Telescopio** y **Observer Code**.
+   - **Limpieza automática de sesiones ya analizadas:** si eliminaste la carpeta de FITS originales de una sesión (pero la carpeta padre sigue existiendo/montada), al listar sesiones se archivan automáticamente sus resultados `*_output` y parámetros en SQLite (`observations.db`) y la sesión se retira de Pantalla 1. Si una sesión abierta no tiene FITS, salta automáticamente a **4. Valoración y AAVSO**.
+   - **Telemetría de observación FITS:** banner con **`📅 Captura: YYYY-MM-DD`**, hora inicio/fin en UT, duración, exposición, altura sobre el horizonte (°), *airmass* y `WEATHER`, gráfica interactiva `altitudeCanvas` (líneas guía en `30°` ideal y `20°` baja), *pills* de altura/*airmass* por miniatura y botón opcional **Descartar tomas < 20° (N)**.
    - El **Código AAVSO** guardado en **Ajustes y Colab** se rellena automáticamente en **AAVSO Observer Code**.
    - Revisa las miniaturas de alto contraste (`asinh`, `viridis` o gris) y haz clic para ampliarlas antes de descartar.
    - Las fotos desechadas se mueven a `Bad Images/` y se muestran oscurecidas con una **`✕ DESCARTADA`** roja.
    - **Descartar/restaurar en bloque:** desactivado (recomendado) actúa solo sobre 1 foto; activado, *Descartar* quita esa foto y todas las anteriores, y *Restaurar* recupera esa y todas las posteriores.
 2. **2. Estrellas y Cartas**
-   - El campo **Exoplaneta**, **Estrella anfitriona** (sin letra de planeta) y la **Fecha de observación (YYYY-MM-DD)** se rellenan automáticamente desde la sesión/`readme.txt`.
+   - Al pulsar **Ir a Estrellas →** desde Pantalla 1, la vista se **reconstruye limpia** (`rebuildStarsTab`) eliminando cualquier búsqueda, nota de autodetección o carta anterior y recargando la sesión activa.
+   - En la pestaña **NextFinder**, incluye barra de control con **`🔒 Solo vista (menú bloqueado)` / `🔓 Controles activos`** (arranca bloqueado con `pointer-events: none` para que el menú externo no tape las estrellas al pasar el ratón) y **`⛶ Ampliar carta`** (modal casi pantalla completa).
+   - El campo **Exoplaneta**, **Estrella anfitriona** (sin letra de planeta) y la **Fecha de observación (YYYY-MM-DD)** se rellenan automáticamente desde la sesión/`readme.txt` o de la cabecera UTC del primer FITS.
    - Al pulsar **Cargar Cartas AAVSO / NextFinder**, si aún no hay `RA/Dec` en la sesión, el backend consulta automáticamente el **NASA Exoplanet Archive** y normaliza el nombre de la estrella anfitriona (quitando la letra del planeta para AAVSO VSP).
    - Haz **clic directo** sobre la estrella objetivo y las estrellas de comparación (con **Auto-centroide por flujo** opcional), **o** activa el checkbox/botón **✨ Autodetectar estrellas ahora** (con animación spinner: usa **NextAstro TAN-SIP**, el solver oficial de EXOTIC, con respaldo **Gaia DR3** y caché local en `data/cache/`). Cada estrella de comparación tiene un botón **`↻ Cambiar`** para sustituirla individualmente sin tocar el resto.
    - Pulsa **Guardar Coordenadas y Generar `inits.json`**.
@@ -103,7 +107,10 @@ Después abre tu navegador en: **http://127.0.0.1:8000**
    - **Comparativa "Tu Observación vs. NASA Exoplanet Archive":** profundidad medida vs. esperada `(Rp/R*)²`, `Rp/R*`, radio físico estimado del planeta ($R_J$ y $R_\oplus$), centro del tránsito ($T_0$) y desviación **`O-C` en minutos**, y cobertura temporal vs. duración esperada.
    - **Ficha del Exoplaneta:** clasificación divulgativa, descubrimiento (año, método, instalación), radio, masa, densidad, temperatura de equilibrio, periodo, semieje mayor, inclinación, excentricidad e insolación.
    - **Ficha de la Estrella Anfitriona:** **constelación** (calculada con `astropy`, español + latín), **tipo espectral** y descripción, **distancia en años luz y pársecs**, magnitudes V y Gaia G, $T_\text{eff}$, radio, masa, metalicidad, $\log g$, edad, nº de planetas del sistema y enlaces directos a **NASA Archive**, **SIMBAD** y **AAVSO VSX** (con caché local en `data/cache/`).
-6. **Ajustes y Colab**
+6. **6. Historial**
+   - Base de datos **SQLite** (`observations.db`, compatible con carpetas sincronizadas Google Drive / Movistar Cloud gracias a `PRAGMA journal_mode = DELETE`).
+   - En la **tabla completa** (*Ver detalle*), cada observación con resultados `*_output` dispone de los botones **`📊 Curvas`** (abre **4. Valoración y AAVSO** en **modo solo consulta**, con imágenes `FinalLightCurve`, `FOV`, `Triangle`, curva interactiva y métricas) y **`🔬 Ficha`** (abre **5. Ficha Científica** de esa observación concreta con comparativa NASA y datos estelares, sin necesitar ninguna sesión activa en Pantalla 1).
+7. **Ajustes y Colab**
    - Guarda **Nombre del observador** (`AAVSO_OBSERVER_NAME`, botón **💾 Grabar**), **Código AAVSO**, `API Token`, URLs y modo por defecto en `.env`.
    - Prueba la conexión real contra AAVSO API v2.
    - Comprueba automáticamente al arrancar si hay nuevos commits de EXOTIC en GitHub y muestra un **aviso en rojo** en la barra superior y en esta pestaña cuando hay una actualización disponible.
@@ -119,7 +126,8 @@ EXOPLANETAS/
 ├── README.md                        # Esta guía principal
 ├── docs/
 │   ├── API_AAVSO.md                 # Investigación y diseño de integración con AAVSO
-│   └── ARQUITECTURA_Y_PLAN.md       # Plan de implementación y arquitectura
+│   ├── ARQUITECTURA_Y_PLAN.md       # Plan de implementación y arquitectura
+│   └── BASE_DE_DATOS_OBSERVACIONES.md # Diseño de SQLite, anti-repetición y consulta histórica
 ├── .env.example                     # Plantilla de secretos locales (NO subir .env a Git)
 ├── config/
 │   └── settings.json                # Configuración no sensible (telescopio, rama EXOTIC, rutas)
