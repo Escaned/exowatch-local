@@ -101,3 +101,74 @@ def test_csv_import_export_and_rest_api(tmp_path: Path, monkeypatch):
 
     r_del = client.delete(f"/api/observations/{obs_id}")
     assert r_del.status_code == 200
+
+
+def test_auto_cleanup_archives_output_and_serves_history_results(tmp_path: Path, monkeypatch):
+    _use_tmp_db(tmp_path, monkeypatch)
+
+    # Aislar el almacén de sesiones en tmp_path
+    import backend.services.session_store as ss
+
+    sessions_dir = tmp_path / "sessions"
+    sessions_dir.mkdir()
+    monkeypatch.setattr(ss, "SESSIONS_DIR", sessions_dir)
+
+    # Carpeta padre existente, pero fits_dir ya borrada; output_dir SÍ existe
+    drive_dir = tmp_path / "drive"
+    drive_dir.mkdir()
+    missing_fits = drive_dir / "WASP-99_01012027"
+    output_dir = drive_dir / "WASP-99_01012027_output"
+    output_dir.mkdir()
+
+    lc_png = output_dir / "FinalLightCurve_WASP-99 b.png"
+    lc_png.write_bytes(b"\x89PNG\r\n\x1a\n")
+    aavso_txt = output_dir / "AAVSO_WASP-99 b_2027-01-01.txt"
+    aavso_txt.write_text(
+        "#OBSCODE=LEAA\n#FILTER=CV\n#DATE,DIFF,ERR\n2461406.5,1.0,0.003\n2461406.52,0.985,0.003\n",
+        encoding="utf-8",
+    )
+
+    rec = ss.create_session(
+        {
+            "name": "WASP-99 b (2027-01-01)",
+            "mode": "local_fits",
+            "fits_dir": str(missing_fits),
+            "output_dir": str(output_dir),
+            "planet_name": "WASP-99 b",
+            "observation_date": "2027-01-01",
+            "telescope": "MicroObservatory",
+            "primary_obscode": "LEAA",
+            "status": "APPROVED",
+            "planetary_params": {"Planet Name": "WASP-99 b", "Ratio of Planet to Stellar Radius (Rp/Rs)": 0.12},
+            "outputs": {},
+        }
+    )
+    sid = rec["id"]
+
+    # Al listar sesiones, archiva en SQLite y elimina el JSON de Pantalla 1
+    from backend.services.observations_db import cleanup_sessions_without_fits, list_observations
+
+    cleaned = cleanup_sessions_without_fits()
+    assert len(cleaned) == 1
+    assert cleaned[0]["id"] == sid
+    assert ss.list_sessions() == []
+
+    obs_list = list_observations()["observations"]
+    assert len(obs_list) == 1
+    obs = obs_list[0]
+    assert obs["lightcurve_png"] == str(lc_png)
+    assert obs["aavso_report_file"] == str(aavso_txt)
+    assert "WASP-99 b" in obs["planetary_params_json"]
+
+    # Endpoints del Historial siguen sirviendo resultados y PNG sin la sesión
+    client = TestClient(app)
+    r_res = client.get(f"/api/observations/{obs['id']}/results")
+    assert r_res.status_code == 200
+    body = r_res.json()
+    assert body["read_only"] is True
+    assert body["available_assets"]["lightcurve_png"] is True
+    assert body["available_assets"]["aavso_txt"] is True
+
+    r_img = client.get(f"/api/observations/{obs['id']}/asset", params={"key": "lightcurve_png"})
+    assert r_img.status_code == 200
+    assert r_img.content.startswith(b"\x89PNG")

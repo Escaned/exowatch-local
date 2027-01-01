@@ -145,6 +145,11 @@ def _connect() -> sqlite3.Connection:
         ("obs_end_utc", "TEXT DEFAULT ''"),
         ("min_alt_deg", "REAL"),
         ("max_airmass", "REAL"),
+        ("lightcurve_png", "TEXT DEFAULT ''"),
+        ("fov_png", "TEXT DEFAULT ''"),
+        ("triangle_png", "TEXT DEFAULT ''"),
+        ("inits_json_path", "TEXT DEFAULT ''"),
+        ("planetary_params_json", "TEXT DEFAULT ''"),
     ):
         if col_name not in existing_cols:
             conn.execute(f"ALTER TABLE observations ADD COLUMN {col_name} {col_type};")
@@ -362,6 +367,31 @@ def upsert_from_session(
     except Exception:
         pass
 
+    # Localizar archivos clave de la carpeta _output para que el Historial sea autosuficiente
+    outputs = dict(session.get("outputs") or {})
+    output_dir = (session.get("output_dir") or "").strip()
+    if output_dir and Path(output_dir).is_dir() and not any(outputs.get(k) for k in ("lightcurve_png", "fov_png", "triangle_png", "aavso_txt")):
+        try:
+            from backend.services.exotic_runner import locate_exotic_outputs
+
+            outputs = {**locate_exotic_outputs(output_dir), **{k: v for k, v in outputs.items() if v}}
+        except Exception:
+            pass
+
+    inits_path = (session.get("inits_json_path") or "").strip()
+    if not inits_path and output_dir:
+        cand_inits = Path(output_dir) / "inits.json"
+        if cand_inits.is_file():
+            inits_path = str(cand_inits)
+
+    p_params_to_save = dict(p_params)
+    if not p_params_to_save and inits_path and Path(inits_path).is_file():
+        try:
+            inits_data = json.loads(Path(inits_path).read_text(encoding="utf-8"))
+            p_params_to_save = inits_data.get("planetary_parameters") or {}
+        except Exception:
+            pass
+
     now = _now_iso()
     values = {
         "source": session.get("mode", "exowatch") if session.get("mode") == "colab_import" else "exowatch",
@@ -390,8 +420,13 @@ def upsert_from_session(
         "snr": metrics.get("snr_vs_rms") if metrics.get("snr_vs_rms") is not None else metrics.get("snr_per_point"),
         "oc_minutes": _extract_oc_from_comparison(report, session),
         "quality_level": (quality.get("level") or "").strip(),
-        "aavso_report_file": ((session.get("outputs") or {}).get("aavso_txt") or "").strip(),
-        "output_dir": (session.get("output_dir") or "").strip(),
+        "aavso_report_file": (outputs.get("aavso_txt") or "").strip(),
+        "output_dir": output_dir,
+        "lightcurve_png": (outputs.get("lightcurve_png") or "").strip(),
+        "fov_png": (outputs.get("fov_png") or "").strip(),
+        "triangle_png": (outputs.get("triangle_png") or "").strip(),
+        "inits_json_path": inits_path,
+        "planetary_params_json": json.dumps(p_params_to_save, ensure_ascii=False) if p_params_to_save else "",
         "updated_at": now,
     }
 
@@ -423,6 +458,64 @@ def upsert_from_session(
     if event_type:
         _dispatch_webhook_async(saved, event_type)
     return saved
+
+
+def get_observation(obs_id: int) -> dict[str, Any] | None:
+    """Devuelve una observación concreta por su id."""
+    with _DB_LOCK:
+        conn = _connect()
+        try:
+            row = conn.execute("SELECT * FROM observations WHERE id = ?", (obs_id,)).fetchone()
+            return _row_to_dict(row) if row else None
+        finally:
+            conn.close()
+
+
+def cleanup_sessions_without_fits() -> list[dict[str, str]]:
+    """Archiva en SQLite y elimina de Pantalla 1 las sesiones local_fits cuya carpeta FITS ya no existe.
+
+    Salvaguarda: solo elimina la sesión si la carpeta padre de fits_dir SÍ existe
+    (evita borrar sesiones si un disco externo o unidad en la nube no está montada).
+    """
+    from backend.services.exotic_runner import locate_exotic_outputs
+    from backend.services.review_service import parse_aavso_report
+    from backend.services.session_store import delete_session
+
+    cleaned: list[dict[str, str]] = []
+    for s in list_sessions():
+        if s.get("mode") != "local_fits":
+            continue
+        fits_dir = (s.get("fits_dir") or "").strip()
+        if not fits_dir:
+            continue
+        fp = Path(fits_dir)
+        # Solo limpiar si el padre existe (disco montado) pero la carpeta FITS ya fue borrada
+        if fp.is_dir() or not fp.parent.is_dir():
+            continue
+
+        # Sincronizar primero con SQLite antes de retirar la sesión de Pantalla 1
+        report = None
+        outputs = dict(s.get("outputs") or {})
+        out_dir = (s.get("output_dir") or "").strip()
+        if out_dir and Path(out_dir).is_dir() and not outputs.get("aavso_txt"):
+            try:
+                outputs = {**locate_exotic_outputs(out_dir), **{k: v for k, v in outputs.items() if v}}
+                s["outputs"] = outputs
+            except Exception:
+                pass
+        aavso_txt = outputs.get("aavso_txt")
+        if aavso_txt and Path(aavso_txt).is_file():
+            try:
+                report = parse_aavso_report(aavso_txt, planetary_params=s.get("planetary_params"))
+            except Exception:
+                report = None
+
+        saved = upsert_from_session(s, report=report)
+        if saved is not None:
+            sid = s.get("id", "")
+            if sid and delete_session(sid):
+                cleaned.append({"id": sid, "name": s.get("name", sid)})
+    return cleaned
 
 
 def list_observations(

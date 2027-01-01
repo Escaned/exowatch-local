@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ExoWatch Local — Detección de Exoplanetas (EXOTIC + AAVSO)</title>
-  <link rel="stylesheet" href="/static/css/styles.css?v=20" />
+  <link rel="stylesheet" href="/static/css/styles.css?v=21" />
 </head>
 <body>
   <header class="topbar">
@@ -73,9 +73,12 @@
             <label>Autorrellenar campos desde archivo README.txt (opcional)
               <input type="file" id="readmeTxtInput" accept=".txt" />
             </label>
-            <div class="row-2">
+            <div class="row-3">
               <label>Exoplaneta (ej. HAT-P-32 b)
                 <input type="text" id="sessPlanet" placeholder="HAT-P-32 b" />
+              </label>
+              <label>Fecha de observación (UT)
+                <input type="text" id="sessObsDate" placeholder="YYYY-MM-DD" />
               </label>
               <label>AAVSO Observer Code (opcional)
                 <input type="text" id="sessObscode" placeholder="Ej. ZRE" />
@@ -226,6 +229,20 @@
           <label>Fecha de observación (YYYY-MM-DD)
             <input type="text" id="obsDateInput" placeholder="Automática desde FITS" />
           </label>
+        </div>
+      </div>
+
+      <!-- Modal ampliado para NextFinder -->
+      <div id="nextfinderModal" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="NextFinder ampliado">
+        <div class="nextfinder-modal-content">
+          <div class="lightbox-header">
+            <span class="fname">NextFinder — Vista ampliada</span>
+            <div class="actions">
+              <a id="nextfinderModalExternalLink" href="#" target="_blank" rel="noopener" class="btn secondary small">Abrir en pestaña nueva ↗</a>
+              <button type="button" class="btn ghost small" id="closeNextfinderModalBtn">✕ Cerrar</button>
+            </div>
+          </div>
+          <iframe id="nextfinderModalFrame" title="NextFinder ampliado"></iframe>
         </div>
       </div>
     </section>
@@ -635,9 +652,9 @@
   </main>
 
   <script src="/static/js/fits_viewer.js?v=2"></script>
-  <script src="/static/js/review_panel.js?v=19"></script>
-  <script src="/static/js/science_panel.js?v=18"></script>
-  <script src="/static/js/history_panel.js?v=18"></script>
-  <script src="/static/js/app.js?v=20"></script>
+  <script src="/static/js/review_panel.js?v=26"></script>
+  <script src="/static/js/science_panel.js?v=27"></script>
+  <script src="/static/js/history_panel.js?v=26"></script>
+  <script src="/static/js/app.js?v=27"></script>
 </body>
 </html>

@@ -13,6 +13,7 @@
     lastRunStatus: "IDLE",
     lastAutoDetect: null,
     excludedComps: [],
+    historyObsId: null,
   };
   window.AppUserProfile = state.userProfile;
 
@@ -34,11 +35,21 @@
         state.runPollTimer = setInterval(pollRunStatus, 2500);
       }
     }
-    if (tabName === "review" && state.activeSession) {
-      window.ReviewPanel.load(state.activeSession.id);
+    if (tabName === "review") {
+      if (state.historyObsId) {
+        window.ReviewPanel.loadFromObservation(state.historyObsId).catch((err) =>
+          toast(err.message || "No se pudo cargar la observación del Historial.", "error")
+        );
+      } else if (state.activeSession) {
+        window.ReviewPanel.load(state.activeSession.id);
+      }
     }
     if (tabName === "science") {
-      window.SciencePanel.load(state.activeSession ? state.activeSession.id : null, false);
+      if (state.historyObsId) {
+        window.SciencePanel.loadFromObservation(state.historyObsId, false);
+      } else {
+        window.SciencePanel.load(state.activeSession ? state.activeSession.id : null, false);
+      }
     }
     if (tabName === "history" && window.HistoryPanel) {
       window.HistoryPanel.load();
@@ -84,6 +95,19 @@
 
   async function loadSessions() {
     const data = await apiJson("/api/sessions");
+    if (data.cleaned_sessions && data.cleaned_sessions.length > 0) {
+      toast(
+        `${data.cleaned_sessions.length} sesión(es) sin carpeta FITS archivada(s) en el Historial y retirada(s) de Pantalla 1.`,
+        "info"
+      );
+      if (
+        state.activeSession &&
+        data.cleaned_sessions.some((c) => c.id === state.activeSession.id)
+      ) {
+        state.activeSession = null;
+        updateActivePill();
+      }
+    }
     const list = $("sessionsList");
     if (!data.sessions.length) {
       list.innerHTML = `<p class="muted">Todavía no hay sesiones. Crea una nueva a la izquierda.</p>`;
@@ -93,10 +117,11 @@
     data.sessions.forEach((s) => {
       const div = document.createElement("div");
       div.className = `session-item ${state.activeSession && state.activeSession.id === s.id ? "active" : ""}`;
+      const obsDateTag = s.observation_date ? ` · 📅 ${s.observation_date}` : "";
       div.innerHTML = `
         <div>
           <div class="session-title">${s.name}</div>
-          <div class="session-meta">${s.mode === "colab_import" ? "Colab _output" : "FITS locales"} · ${s.planet_name || "Sin objetivo"} · <strong>${s.status}</strong></div>
+          <div class="session-meta">${s.mode === "colab_import" ? "Colab _output" : "FITS locales"} · ${s.planet_name || "Sin objetivo"}${obsDateTag} · <strong>${s.status}</strong></div>
         </div>
         <div class="actions">
           <button class="btn secondary small" data-open="${s.id}">Abrir</button>
@@ -118,6 +143,7 @@
   }
 
   async function activateSession(sessionId) {
+    state.historyObsId = null;
     const data = await apiJson(`/api/sessions/${sessionId}`);
     state.activeSession = data.session;
     state.planetaryParams = data.session.planetary_params || {};
@@ -134,12 +160,22 @@
     loadSessions();
 
     if (data.session.mode === "local_fits" && data.session.fits_dir) {
-      await loadFitsGrid(sessionId);
-      window.FitsViewer.setCoords(data.session.target_coords, data.session.comp_coords);
-      if (state.activeFitsList.length) {
-        await window.FitsViewer.loadImage(sessionId, state.activeFitsList[0], $("colormapSelect").value);
+      try {
+        await loadFitsGrid(sessionId);
+        window.FitsViewer.setCoords(data.session.target_coords, data.session.comp_coords);
+        if (state.activeFitsList.length) {
+          await window.FitsViewer.loadImage(sessionId, state.activeFitsList[0], $("colormapSelect").value);
+        }
+        toast("Sesión FITS cargada. Puedes limpiar imágenes o ir al paso 2.", "success");
+      } catch (err) {
+        $("fitsCleanupCard").classList.add("hidden");
+        if (data.session.output_dir) {
+          switchTab("review");
+          toast("Carpeta FITS original no encontrada; abriendo resultados _output.", "info");
+        } else {
+          toast(`No se pudo cargar la carpeta FITS: ${err.message}`, "error");
+        }
       }
-      toast("Sesión FITS cargada. Puedes limpiar imágenes o ir al paso 2.", "success");
     } else {
       $("fitsCleanupCard").classList.add("hidden");
       switchTab("review");
@@ -252,6 +288,9 @@
     if (banner && tel && tel.summary) {
       const s = tel.summary;
       const parts = [];
+      if (s.obs_date_utc) {
+        parts.push(`<strong>📅 Captura: ${s.obs_date_utc}</strong>`);
+      }
       if (s.start_utc && s.end_utc) {
         parts.push(`<strong>🕒 ${s.start_utc.slice(0, 5)} → ${s.end_utc.slice(0, 5)} UT</strong>${s.duration_hours != null ? ` (${s.duration_hours} h)` : ""}`);
       }
@@ -272,8 +311,14 @@
       banner.classList.toggle("has-low", s.low_alt_count > 0);
       banner.innerHTML = `<div>${parts.join(" · ") || "Sin metadatos horarios en las cabeceras FITS."}</div>${lowBtn}`;
 
-      if (s.obs_date_utc && $("obsDateInput") && !$("obsDateInput").value.trim()) {
-        $("obsDateInput").value = s.obs_date_utc;
+      if (s.obs_date_utc) {
+        if ($("obsDateInput") && !$("obsDateInput").value.trim()) {
+          $("obsDateInput").value = s.obs_date_utc;
+        }
+        if (state.activeSession && state.activeSession.id === sessionId && !state.activeSession.observation_date) {
+          state.activeSession.observation_date = s.obs_date_utc;
+          loadSessions();
+        }
       }
 
       const btnLow = $("discardLowAltBtn");
@@ -372,7 +417,7 @@
         fits_dir: $("sessFitsDir").value,
         colab_output_dir: $("sessColabDir").value,
         planet_name: $("sessPlanet").value,
-        observation_date: state.pendingObsDate || "",
+        observation_date: ($("sessObsDate") ? $("sessObsDate").value.trim() : "") || state.pendingObsDate || "",
         primary_obscode: $("sessObscode").value,
       };
       const res = await apiJson("/api/sessions", {
@@ -390,14 +435,95 @@
     }
   });
 
+  async function rebuildStarsTab() {
+    // Limpiar cualquier dato residual de una sesión/búsqueda anterior
+    state.nasaCoords = { ra: null, dec: null };
+    state.excludedComps = [];
+    state.lastAutoDetect = null;
+    state.planetaryParams = (state.activeSession && state.activeSession.planetary_params) || {};
+
+    if ($("nasaParamsSummary")) {
+      $("nasaParamsSummary").classList.add("hidden");
+      $("nasaParamsSummary").innerHTML = "";
+    }
+    if ($("autoDetectNotes")) {
+      $("autoDetectNotes").classList.add("hidden");
+      $("autoDetectNotes").innerHTML = "";
+    }
+    if ($("cursorCoords")) $("cursorCoords").textContent = "Cursor: —";
+    if ($("autoDetectToggle")) $("autoDetectToggle").checked = false;
+
+    // Resetear cartas AAVSO / NextFinder y modal ampliado
+    if ($("chartAavsoPanel")) {
+      $("chartAavsoPanel").classList.remove("hidden");
+      $("chartAavsoPanel").innerHTML = `<p class="muted">Pulsa "Cargar Cartas AAVSO / NextFinder" para mostrar el campo estelar de referencia.</p>`;
+    }
+    if ($("chartNextfinderPanel")) {
+      $("chartNextfinderPanel").classList.add("hidden");
+      $("chartNextfinderPanel").innerHTML = `<p class="muted">NextFinder aparecerá aquí cuando existan coordenadas RA/Dec del planeta.</p>`;
+    }
+    document.querySelectorAll(".chart-tab").forEach((b) => {
+      b.classList.toggle("active", b.dataset.chart === "aavso");
+    });
+    const nfModalEl = $("nextfinderModal");
+    if (nfModalEl) {
+      nfModalEl.classList.add("hidden");
+      const modalFrame = $("nextfinderModalFrame");
+      if (modalFrame) modalFrame.src = "about:blank";
+    }
+
+    // Limpiar canvas y campos de coordenadas
+    window.FitsViewer.clear();
+    window.FitsViewer.setMode("target");
+
+    if (!state.activeSession) {
+      $("nasaPlanetInput").value = "";
+      $("hostStarInput").value = "";
+      if ($("obsDateInput")) $("obsDateInput").value = "";
+      return;
+    }
+
+    // Reconstruir campos desde la sesión activa
+    const s = state.activeSession;
+    const pName = (s.planet_name || "").trim();
+    const hostFromParams = (s.planetary_params && s.planetary_params["Host Star Name"])
+      ? String(s.planetary_params["Host Star Name"]).trim()
+      : "";
+    const hostStar = hostFromParams || pName.replace(/\s+[b-z]$/i, "").trim();
+    $("nasaPlanetInput").value = pName;
+    $("hostStarInput").value = hostStar;
+    if ($("obsDateInput")) $("obsDateInput").value = s.observation_date || "";
+
+    if (state.planetaryParams["Planet Name"] && $("nasaParamsSummary")) {
+      const banner = $("nasaParamsSummary");
+      banner.classList.remove("hidden");
+      banner.innerHTML = `<strong>${state.planetaryParams["Planet Name"]}</strong> · Estrella: ${state.planetaryParams["Host Star Name"] || "—"} · RA: ${state.planetaryParams["Target Star RA"] || "—"} · Dec: ${state.planetaryParams["Target Star Dec"] || "—"} · Periodo: ${state.planetaryParams["Orbital Period (days)"] || "—"} d`;
+    }
+
+    // Restaurar coordenadas guardadas de esta sesión y recargar la primera imagen FITS activa
+    window.FitsViewer.setCoords(s.target_coords, s.comp_coords);
+    if (s.mode === "local_fits" && s.fits_dir && state.activeFitsList.length) {
+      try {
+        await window.FitsViewer.loadImage(s.id, state.activeFitsList[0], $("colormapSelect").value);
+      } catch (_) {}
+    }
+  }
+
   $("refreshSessionsBtn").addEventListener("click", loadSessions);
-  $("goToStarsBtn").addEventListener("click", () => switchTab("stars"));
+  $("goToStarsBtn").addEventListener("click", async () => {
+    await rebuildStarsTab();
+    switchTab("stars");
+  });
   $("goToReviewBtn").addEventListener("click", () => switchTab("review"));
   if ($("goToScienceBtn")) {
     $("goToScienceBtn").addEventListener("click", () => switchTab("science"));
   }
   if ($("refreshScienceBtn")) {
     $("refreshScienceBtn").addEventListener("click", () => {
+      if (state.historyObsId) {
+        window.SciencePanel.loadFromObservation(state.historyObsId, true);
+        return;
+      }
       if (!state.activeSession) return toast("Activa primero una sesión.", "error");
       window.SciencePanel.load(state.activeSession.id, true);
     });
@@ -422,8 +548,10 @@
         banner.innerHTML = `🔴 <strong>Posible duplicado exacto:</strong> ya tienes <strong>${res.count}</strong> observación(es) de <code>${res.star_name}</code>, incluyendo la <strong>misma fecha ${res.observation_date}</strong> (estado: <code>${first.status || "?"}</code>).`;
       } else if (res.level === "already_observed") {
         banner.classList.add("warn");
-        const lastDate = (res.matches[0] && res.matches[0].observation_date) || "—";
-        banner.innerHTML = `🟡 <strong>Ya observado anteriormente:</strong> tienes <strong>${res.count}</strong> observación(es) de <code>${res.star_name}</code> (última: <code>${lastDate}</code>, ${res.submitted_count} enviada(s) a AAVSO). Puedes continuar si buscas seguimiento de otra noche.`;
+        const prevDates = (res.matches || []).map((m) => m.observation_date).filter(Boolean).slice(0, 5);
+        const datesText = prevDates.length ? prevDates.map((d) => `<code>${d}</code>`).join(", ") : "<code>—</code>";
+        const currentDateNote = obsDate ? ` Fecha actual: <code>${obsDate}</code>.` : "";
+        banner.innerHTML = `🟡 <strong>Ya observado anteriormente:</strong> tienes <strong>${res.count}</strong> observación(es) de <code>${res.star_name}</code> (fechas: ${datesText}; ${res.submitted_count} enviada(s) a AAVSO).${currentDateNote}`;
       } else {
         banner.classList.add("new");
         banner.innerHTML = `🟢 <strong>Nuevo objetivo:</strong> aún no tienes observaciones previas de <code>${clean}</code> en tu historial.`;
@@ -437,7 +565,16 @@
     let dupTimer = null;
     $("sessPlanet").addEventListener("input", () => {
       clearTimeout(dupTimer);
-      dupTimer = setTimeout(() => checkDuplicateObservation($("sessPlanet").value, state.pendingObsDate), 300);
+      const d = ($("sessObsDate") ? $("sessObsDate").value.trim() : "") || state.pendingObsDate;
+      dupTimer = setTimeout(() => checkDuplicateObservation($("sessPlanet").value, d), 300);
+    });
+  }
+  if ($("sessObsDate")) {
+    let dupDateTimer = null;
+    $("sessObsDate").addEventListener("input", () => {
+      state.pendingObsDate = $("sessObsDate").value.trim();
+      clearTimeout(dupDateTimer);
+      dupDateTimer = setTimeout(() => checkDuplicateObservation($("sessPlanet").value, state.pendingObsDate), 300);
     });
   }
 
@@ -445,6 +582,7 @@
     if (!fields || !Object.keys(fields).length) return;
     if (fields.observation_date) {
       state.pendingObsDate = fields.observation_date;
+      if ($("sessObsDate")) $("sessObsDate").value = fields.observation_date;
       if ($("obsDateInput")) $("obsDateInput").value = fields.observation_date;
     }
     const planetOnly = (fields.planet_name || "").trim();
@@ -576,9 +714,49 @@
       $("chartAavsoPanel").innerHTML = data.aavso_image_url
         ? `<img src="${data.aavso_image_url}" alt="Carta AAVSO VSP" />`
         : `<p class="muted">AAVSO VSP no disponible: ${data.aavso_error || "sin imagen"}</p>`;
-      $("chartNextfinderPanel").innerHTML = data.nextfinder_url
-        ? `<div style="width:100%"><iframe src="${data.nextfinder_url}" title="NextFinder"></iframe><p class="muted" style="margin:6px 4px 0;text-align:right"><a href="${data.nextfinder_url}" target="_blank" rel="noopener" style="color:#60a5fa">Abrir NextFinder en pestaña nueva ↗</a></p></div>`
-        : `<p class="muted">Busca primero el planeta en NASA Exoplanet Archive para obtener RA/Dec y cargar NextFinder.</p>`;
+      if (data.nextfinder_url) {
+        const nfUrl = data.nextfinder_url;
+        $("chartNextfinderPanel").innerHTML = `
+          <div style="width:100%">
+            <div class="nextfinder-toolbar">
+              <div class="actions">
+                <button type="button" class="btn small secondary" id="toggleNextfinderInteractBtn" title="Bloquea o activa el ratón sobre NextFinder para evitar que salte su menú al pasar sobre las estrellas">🔒 Solo vista (menú bloqueado)</button>
+                <button type="button" class="btn small ghost" id="expandNextfinderBtn" title="Abrir NextFinder en ventana ampliada">⛶ Ampliar carta</button>
+              </div>
+              <a href="${nfUrl}" target="_blank" rel="noopener" class="nextfinder-hint" style="color:#60a5fa;text-decoration:none">Abrir en pestaña nueva ↗</a>
+            </div>
+            <div id="nextfinderFrameWrap" class="nextfinder-frame-wrap locked">
+              <iframe src="${nfUrl}" title="NextFinder"></iframe>
+            </div>
+          </div>
+        `;
+        const toggleBtn = $("toggleNextfinderInteractBtn");
+        const frameWrap = $("nextfinderFrameWrap");
+        if (toggleBtn && frameWrap) {
+          toggleBtn.addEventListener("click", () => {
+            const locked = frameWrap.classList.toggle("locked");
+            toggleBtn.textContent = locked
+              ? "🔒 Solo vista (menú bloqueado)"
+              : "🔓 Controles activos";
+            toggleBtn.classList.toggle("secondary", locked);
+            toggleBtn.classList.toggle("primary", !locked);
+          });
+        }
+        const expandBtn = $("expandNextfinderBtn");
+        if (expandBtn) {
+          expandBtn.addEventListener("click", () => {
+            const modal = $("nextfinderModal");
+            const modalFrame = $("nextfinderModalFrame");
+            const extLink = $("nextfinderModalExternalLink");
+            if (!modal || !modalFrame) return;
+            modalFrame.src = nfUrl;
+            if (extLink) extLink.href = nfUrl;
+            modal.classList.remove("hidden");
+          });
+        }
+      } else {
+        $("chartNextfinderPanel").innerHTML = `<p class="muted">Busca primero el planeta en NASA Exoplanet Archive para obtener RA/Dec y cargar NextFinder.</p>`;
+      }
       toast("Cartas de referencia actualizadas.", "success");
       if ($("autoDetectToggle") && $("autoDetectToggle").checked) {
         await runAutoDetectStars();
@@ -1178,6 +1356,49 @@
       toast(err.message, "error");
     }
   });
+
+  const nfModal = $("nextfinderModal");
+  const closeNfModalBtn = $("closeNextfinderModalBtn");
+  const closeNextfinderModal = () => {
+    if (!nfModal) return;
+    nfModal.classList.add("hidden");
+    const modalFrame = $("nextfinderModalFrame");
+    if (modalFrame) modalFrame.src = "about:blank";
+  };
+  if (closeNfModalBtn) closeNfModalBtn.addEventListener("click", closeNextfinderModal);
+  if (nfModal) {
+    nfModal.addEventListener("click", (e) => {
+      if (e.target === nfModal) closeNextfinderModal();
+    });
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && nfModal && !nfModal.classList.contains("hidden")) {
+      closeNextfinderModal();
+    }
+  });
+
+  window.openHistoryObservation = async (obsId, tabName) => {
+    state.historyObsId = obsId;
+    try {
+      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabName));
+      document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabName}`));
+
+      if (tabName === "review") {
+        const data = await window.ReviewPanel.loadFromObservation(obsId);
+        const pName = (data && data.observation && data.observation.planet_name) || "";
+        const obsDate = (data && data.observation && data.observation.observation_date) || "";
+        $("activeSessionPill").textContent = `Historial: ${pName} (${obsDate}) · [SOLO CONSULTA]`;
+        toast(`Abierta curva de ${pName} desde el Historial (solo consulta).`, "info");
+      } else if (tabName === "science") {
+        const data = await window.SciencePanel.loadFromObservation(obsId, false);
+        const pName = (data && data.planet_name) || "";
+        $("activeSessionPill").textContent = `Historial: ${pName || `Obs #${obsId}`} · [SOLO CONSULTA]`;
+        toast(`Ficha científica de ${pName || "la observación"} cargada desde el Historial.`, "info");
+      }
+    } catch (err) {
+      toast(err.message || "No se pudo abrir la observación desde el Historial.", "error");
+    }
+  };
 
   // Arranque inicial
   loadAavsoConfig();

@@ -50,7 +50,14 @@ router = APIRouter(prefix="/api", tags=["sessions"])
 
 @router.get("/sessions")
 def api_list_sessions():
-    return {"sessions": list_sessions()}
+    cleaned: list[dict[str, str]] = []
+    try:
+        from backend.services.observations_db import cleanup_sessions_without_fits
+
+        cleaned = cleanup_sessions_without_fits()
+    except Exception:
+        cleaned = []
+    return {"sessions": list_sessions(), "cleaned_sessions": cleaned}
 
 
 @router.post("/sessions")

@@ -129,7 +129,9 @@ window.HistoryPanel = (() => {
           <td>${r.oc_minutes != null ? `${Number(r.oc_minutes) >= 0 ? "+" : ""}${Number(r.oc_minutes).toFixed(1)} min` : "—"}</td>
           <td style="max-width:200px">${r.review_notes || "—"}</td>
           <td>
-            <div class="actions" style="gap:4px">
+            <div class="actions" style="gap:4px;flex-wrap:wrap">
+              ${(r.output_dir || r.aavso_report_file || r.lightcurve_png) ? `<button type="button" class="btn secondary small" data-open-p4="${r.id}" title="Ver curvas y valoración (Parte 4, solo consulta)">📊 Curvas</button>` : ""}
+              ${r.planet_name ? `<button type="button" class="btn secondary small" data-open-p5="${r.id}" title="Ver ficha técnica y comparativa NASA (Parte 5)">🔬 Ficha</button>` : ""}
               ${r.status !== "SUBMITTED" ? `<button type="button" class="btn secondary small" data-mark-sent="${r.id}" title="Marcar como enviada a AAVSO">AAVSO ✓</button>` : ""}
               <button type="button" class="btn ghost small" data-del-obs="${r.id}" title="Eliminar del historial">🗑</button>
             </div>
@@ -137,6 +139,22 @@ window.HistoryPanel = (() => {
         </tr>`
       )
       .join("");
+
+    tbody.querySelectorAll("[data-open-p4]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (window.openHistoryObservation) {
+          window.openHistoryObservation(Number(btn.dataset.openP4), "review");
+        }
+      });
+    });
+
+    tbody.querySelectorAll("[data-open-p5]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (window.openHistoryObservation) {
+          window.openHistoryObservation(Number(btn.dataset.openP5), "science");
+        }
+      });
+    });
 
     tbody.querySelectorAll("[data-mark-sent]").forEach((btn) => {
       btn.addEventListener("click", async () => {

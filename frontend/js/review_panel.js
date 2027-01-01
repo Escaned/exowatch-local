@@ -277,20 +277,56 @@ window.ReviewPanel = (() => {
     });
   }
 
-  async function load(sessionId) {
-    const resp = await fetch(`/api/sessions/${sessionId}/results`);
-    if (!resp.ok) return;
-    const data = await resp.json();
-    const { session, available_assets: assets, report } = data;
+  function setReadOnlyMode(readOnly, obsMeta = null) {
+    const approveBtn = document.getElementById("approveBtn");
+    const rejectBtn = document.getElementById("rejectBtn");
+    const submitBtn = document.getElementById("submitAavsoBtn");
+    const zipBtn = document.getElementById("downloadZipBtn");
+    const extBtn = document.getElementById("openExternalBrowserBtn");
+    const generateCertBtn = document.getElementById("generateCertBtn");
+    const reviewerInput = document.getElementById("reviewerNameInput");
+    const notesInput = document.getElementById("reviewNotesInput");
+    const submitOut = document.getElementById("submitOutput");
+    const badge = document.getElementById("reviewGateBadge");
 
+    if (readOnly) {
+      if (approveBtn) approveBtn.disabled = true;
+      if (rejectBtn) rejectBtn.disabled = true;
+      if (submitBtn) submitBtn.disabled = true;
+      if (zipBtn) zipBtn.disabled = true;
+      if (extBtn) extBtn.disabled = true;
+      if (generateCertBtn) generateCertBtn.disabled = true;
+      if (reviewerInput) reviewerInput.readOnly = true;
+      if (notesInput) notesInput.readOnly = true;
+      document.querySelectorAll(".rev-check").forEach((cb) => (cb.disabled = true));
+      if (submitOut) {
+        submitOut.textContent = "Modo solo consulta desde el Historial (la sesión FITS ya fue archivada).";
+      }
+      if (badge && obsMeta) {
+        badge.className = "badge large subtle";
+        badge.textContent = `SOLO CONSULTA · ${obsMeta.status || "HISTORIAL"}`;
+      }
+    } else {
+      if (approveBtn) approveBtn.disabled = false;
+      if (rejectBtn) rejectBtn.disabled = false;
+      if (generateCertBtn) generateCertBtn.disabled = false;
+      if (reviewerInput) reviewerInput.readOnly = false;
+      if (notesInput) notesInput.readOnly = false;
+      document.querySelectorAll(".rev-check").forEach((cb) => (cb.disabled = false));
+    }
+  }
+
+  function renderResultsPayload(data, assetUrlBuilder) {
+    const { session, available_assets: assets, report, read_only: readOnly } = data;
     updateGateUI(session);
+    setReadOnlyMode(Boolean(readOnly), session);
     renderMetrics(report, session);
     drawLightcurve(report ? report.lightcurve_points : []);
 
     const fillImg = (elId, key, alt) => {
       const box = document.getElementById(elId);
       if (assets[key]) {
-        box.innerHTML = `<img src="/api/sessions/${sessionId}/results/asset?key=${key}&t=${Date.now()}" alt="${alt}" />`;
+        box.innerHTML = `<img src="${assetUrlBuilder(key)}" alt="${alt}" />`;
       } else {
         box.innerHTML = `<p class="muted">Sin imagen (${key}) disponible.</p>`;
       }
@@ -300,5 +336,29 @@ window.ReviewPanel = (() => {
     fillImg("assetTriangle", "triangle_png", "Diagrama Triangle");
   }
 
-  return { load, updateGateUI };
+  async function load(sessionId) {
+    const resp = await fetch(`/api/sessions/${sessionId}/results`);
+    if (!resp.ok) return;
+    const data = await resp.json();
+    renderResultsPayload(
+      { ...data, read_only: false },
+      (key) => `/api/sessions/${sessionId}/results/asset?key=${key}&t=${Date.now()}`
+    );
+  }
+
+  async function loadFromObservation(obsId) {
+    const resp = await fetch(`/api/observations/${obsId}/results`);
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({}));
+      throw new Error(err.detail || `Error HTTP ${resp.status}`);
+    }
+    const data = await resp.json();
+    renderResultsPayload(
+      { ...data, read_only: true },
+      (key) => `/api/observations/${obsId}/asset?key=${key}&t=${Date.now()}`
+    );
+    return data;
+  }
+
+  return { load, loadFromObservation, updateGateUI };
 })();
