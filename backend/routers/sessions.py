@@ -15,7 +15,9 @@ from backend.services.fits_service import (
     auto_detect_target_and_comps,
     compute_star_centroid,
     compute_zscale_png,
+    discard_fits_batch,
     get_fits_geometry,
+    get_observation_telemetry,
     list_fits_files,
     toggle_fits_image,
 )
@@ -30,6 +32,10 @@ class AutoDetectStarsRequest(BaseModel):
     dec_deg: float | None = None
     use_aavso_vsp: bool = True
     exclude_coords: list[list[int]] = Field(default_factory=list)
+
+
+class DiscardBatchRequest(BaseModel):
+    filenames: list[str] = Field(default_factory=list)
 from backend.services.nasa_archive import lookup_planet_parameters
 from backend.services.session_store import (
     create_session,
@@ -207,6 +213,61 @@ def api_toggle_fits(session_id: str, body: ToggleFitsRequest):
             action=body.action,
             mass_mode=body.mass_mode,
         )
+    except (FileNotFoundError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/sessions/{session_id}/fits/telemetry")
+def api_get_fits_telemetry(session_id: str):
+    try:
+        session = get_session(session_id)
+        if not session.get("fits_dir"):
+            raise HTTPException(status_code=400, detail="Esta sesión no tiene carpeta FITS asociada.")
+
+        ra_deg = None
+        dec_deg = None
+        p_params = session.get("planetary_params") or {}
+        if p_params:
+            def _parse_c(val, unit: str) -> float | None:
+                if val is None or val == "":
+                    return None
+                try:
+                    return float(val)
+                except (TypeError, ValueError):
+                    try:
+                        from astropy.coordinates import Angle  # type: ignore
+
+                        return float(Angle(str(val), unit=unit).degree)
+                    except Exception:
+                        return None
+
+            ra_deg = _parse_c(p_params.get("Target Star RA"), "hourangle")
+            dec_deg = _parse_c(p_params.get("Target Star Dec"), "degree")
+
+        tel = get_observation_telemetry(
+            session["fits_dir"],
+            fallback_ra_deg=ra_deg,
+            fallback_dec_deg=dec_deg,
+        )
+        # Si la sesión no tenía observation_date, guardarla desde el primer FITS en UTC
+        obs_date_utc = (tel.get("summary") or {}).get("obs_date_utc")
+        if obs_date_utc and not session.get("observation_date"):
+            session["observation_date"] = obs_date_utc
+            save_session(session)
+        return tel
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Error calculando telemetría FITS: {exc}")
+
+
+@router.post("/sessions/{session_id}/fits/discard-batch")
+def api_discard_fits_batch(session_id: str, body: DiscardBatchRequest):
+    try:
+        session = get_session(session_id)
+        if not session.get("fits_dir"):
+            raise HTTPException(status_code=400, detail="Esta sesión no tiene carpeta FITS asociada.")
+        return discard_fits_batch(session["fits_dir"], body.filenames)
     except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 

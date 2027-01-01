@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ExoWatch Local — Detección de Exoplanetas (EXOTIC + AAVSO)</title>
-  <link rel="stylesheet" href="/static/css/styles.css?v=18" />
+  <link rel="stylesheet" href="/static/css/styles.css?v=20" />
 </head>
 <body>
   <header class="topbar">
@@ -121,6 +121,10 @@
         <p class="muted" style="margin:-4px 0 12px">
           <strong>¿Qué hace "Descartar/restaurar en bloque"?</strong> Si está <em>desactivado</em> (recomendado), cada botón actúa solo sobre esa foto. Si está <em>activado</em>: al pulsar <strong>Descartar</strong> se quitan esa foto y <u>todas las anteriores</u> (útil si hubo nubes al inicio); al pulsar <strong>Restaurar</strong> se recuperan esa y <u>todas las posteriores</u>. Las fotos desechadas aparecen marcadas con una <strong>✕</strong> roja.
         </p>
+        <div id="fitsTelemetryBanner" class="telemetry-bar hidden"></div>
+        <div id="altitudeChartWrap" class="altitude-chart-wrap hidden">
+          <canvas id="altitudeCanvas" width="900" height="150"></canvas>
+        </div>
         <div id="fitsGrid" class="fits-grid"></div>
       </div>
 
@@ -634,6 +638,6 @@
   <script src="/static/js/review_panel.js?v=19"></script>
   <script src="/static/js/science_panel.js?v=18"></script>
   <script src="/static/js/history_panel.js?v=18"></script>
-  <script src="/static/js/app.js?v=19"></script>
+  <script src="/static/js/app.js?v=20"></script>
 </body>
 </html>

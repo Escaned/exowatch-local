@@ -480,3 +480,288 @@ def toggle_fits_image(
     listing = list_fits_files(directory)
     listing["affected"] = affected
     return listing
+
+
+def discard_fits_batch(fits_dir: str | Path, filenames: list[str]) -> dict[str, Any]:
+    """Mueve un lote explícito de imágenes activas a 'Bad Images'."""
+    directory = Path(fits_dir)
+    bad_dir = directory / "Bad Images"
+    bad_dir.mkdir(parents=True, exist_ok=True)
+    affected: list[str] = []
+    for fname in filenames:
+        safe_name = Path(fname).name
+        if safe_name != fname:
+            continue
+        src = directory / safe_name
+        dst = bad_dir / safe_name
+        if src.is_file():
+            shutil.move(str(src), str(dst))
+            affected.append(safe_name)
+    listing = list_fits_files(directory)
+    listing["affected"] = affected
+    return listing
+
+
+def _parse_iso_to_utc(raw: Any):
+    """Parsea una fecha ISO-8601 (con o sin zona horaria tipo '-0700') a datetime UTC."""
+    from datetime import datetime, timezone
+
+    if not raw:
+        return None
+    s = str(raw).strip()
+    if not s:
+        return None
+    # Normalizar '-0700' -> '-07:00' para compatibilidad total con fromisoformat
+    if len(s) >= 5 and s[-5] in {"+", "-"} and s[-4:].isdigit():
+        s = f"{s[:-2]}:{s[-2:]}"
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(s)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _header_float(header: dict[str, Any], keys: list[str]) -> float | None:
+    for k in keys:
+        v = header.get(k)
+        if v is None:
+            continue
+        try:
+            f = float(v)
+            if math.isfinite(f):
+                return f
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def get_observation_telemetry(
+    fits_dir: str | Path,
+    fallback_ra_deg: float | None = None,
+    fallback_dec_deg: float | None = None,
+) -> dict[str, Any]:
+    """Lee solo cabeceras FITS y calcula hora UT, duración, altura (°), airmass y WEATHER."""
+    from datetime import timedelta
+
+    from astropy.coordinates import AltAz, Angle, EarthLocation, SkyCoord  # type: ignore
+    from astropy.io import fits  # type: ignore
+    from astropy.time import Time  # type: ignore
+    import astropy.units as u  # type: ignore
+
+    directory = Path(fits_dir)
+    if not directory.is_dir():
+        raise FileNotFoundError(f"La carpeta FITS no existe: {directory}")
+
+    listing = list_fits_files(directory)
+    bad_dir = directory / "Bad Images"
+    all_entries: list[tuple[str, str, Path]] = []
+    for f in listing["active"]:
+        all_entries.append((f, "active", directory / f))
+    for f in listing["removed"]:
+        all_entries.append((f, "removed", bad_dir / f))
+
+    frames: list[dict[str, Any]] = []
+    observatory = None
+    weather_score = None
+    exposure_sec = None
+    site_lat = None
+    site_lon = None
+    site_height = 0.0
+
+    for fname, bucket, fpath in all_entries:
+        try:
+            with fits.open(fpath, memmap=True) as hdul:
+                hdr = dict(
+                    next(
+                        (h.header for h in hdul if h.header.get("NAXIS", 0) >= 2),
+                        hdul[0].header,
+                    )
+                )
+        except Exception:
+            continue
+
+        dt_start = _parse_iso_to_utc(hdr.get("DATE-OBS") or hdr.get("DATE"))
+        dt_end = _parse_iso_to_utc(hdr.get("DATE-END"))
+        exp = _header_float(hdr, ["EXPTIME", "EXPOSURE"])
+        if exp is not None and exposure_sec is None:
+            exposure_sec = round(exp, 1)
+        if dt_start is not None and dt_end is None and exp is not None:
+            dt_end = dt_start + timedelta(seconds=exp)
+
+        if observatory is None and hdr.get("OBSERVAT"):
+            observatory = str(hdr.get("OBSERVAT")).strip()
+        w_val = _header_float(hdr, ["WEATHER"])
+        if w_val is not None and weather_score is None and w_val >= 0:
+            weather_score = int(round(w_val))
+
+        lat = _header_float(hdr, ["LATITUDE", "SITELAT"])
+        lon = _header_float(hdr, ["LONGITUD", "SITELONG", "LONG"])
+        hgt = _header_float(hdr, ["HEIGHT", "SITEELEV", "ELEVATIO"])
+        if lat is not None and site_lat is None:
+            site_lat = lat
+        if lon is not None and site_lon is None:
+            site_lon = lon
+        if hgt is not None and site_height == 0.0:
+            site_height = hgt
+
+        raw_ra = hdr.get("RA", hdr.get("OBJCTRA"))
+        raw_dec = hdr.get("DEC", hdr.get("OBJCTDEC"))
+        ra_deg = None
+        dec_deg = None
+        try:
+            if raw_ra is not None:
+                ra_deg = (
+                    float(Angle(str(raw_ra), unit="hourangle").degree)
+                    if (":" in str(raw_ra) or " " in str(raw_ra))
+                    else float(raw_ra)
+                )
+            if raw_dec is not None:
+                dec_deg = (
+                    float(Angle(str(raw_dec), unit="degree").degree)
+                    if (":" in str(raw_dec) or " " in str(raw_dec))
+                    else float(raw_dec)
+                )
+        except Exception:
+            ra_deg, dec_deg = None, None
+
+        if ra_deg is None:
+            ra_deg = fallback_ra_deg
+        if dec_deg is None:
+            dec_deg = fallback_dec_deg
+
+        hdr_alt = _header_float(hdr, ["OBJCTALT", "ALT", "EL", "ALTITUDE"])
+        hdr_az = _header_float(hdr, ["OBJCTAZ", "AZ", "AZIMUTH"])
+        hdr_airmass = _header_float(hdr, ["AIRMASS"])
+
+        frames.append({
+            "filename": fname,
+            "bucket": bucket,
+            "dt_start": dt_start,
+            "dt_end": dt_end,
+            "time_utc": dt_start.strftime("%H:%M:%S") if dt_start else None,
+            "date_utc": dt_start.strftime("%Y-%m-%d") if dt_start else None,
+            "timestamp_epoch": dt_start.timestamp() if dt_start else None,
+            "exposure_sec": round(exp, 1) if exp is not None else None,
+            "alt_deg": round(hdr_alt, 1) if hdr_alt is not None else None,
+            "az_deg": round(hdr_az, 1) if hdr_az is not None else None,
+            "airmass": round(hdr_airmass, 2) if hdr_airmass is not None else None,
+            "ra_deg": ra_deg,
+            "dec_deg": dec_deg,
+            "quality_flag": "unknown",
+        })
+
+    # Calcular AltAz / airmass en una sola llamada vectorizada de Astropy para las tomas que no lo traen
+    to_compute = [
+        idx
+        for idx, fr in enumerate(frames)
+        if fr["alt_deg"] is None
+        and fr["dt_start"] is not None
+        and fr["ra_deg"] is not None
+        and fr["dec_deg"] is not None
+        and site_lat is not None
+        and site_lon is not None
+    ]
+    if to_compute:
+        try:
+            location = EarthLocation(
+                lat=site_lat * u.deg,
+                lon=site_lon * u.deg,
+                height=site_height * u.m,
+            )
+            times = Time([frames[i]["dt_start"] for i in to_compute], scale="utc")
+            coords = SkyCoord(
+                ra=[frames[i]["ra_deg"] for i in to_compute] * u.deg,
+                dec=[frames[i]["dec_deg"] for i in to_compute] * u.deg,
+                frame="icrs",
+            )
+            altaz = coords.transform_to(AltAz(obstime=times, location=location))
+            for pos, frame_idx in enumerate(to_compute):
+                alt_val = float(altaz.alt[pos].deg)
+                az_val = float(altaz.az[pos].deg)
+                frames[frame_idx]["alt_deg"] = round(alt_val, 1)
+                frames[frame_idx]["az_deg"] = round(az_val, 1)
+                if alt_val > 0:
+                    secz = float(altaz.secz[pos])
+                    if math.isfinite(secz) and secz > 0:
+                        frames[frame_idx]["airmass"] = round(secz, 2)
+        except Exception:
+            pass
+
+    # Clasificar cada toma según altura / airmass
+    for fr in frames:
+        alt = fr["alt_deg"]
+        am = fr["airmass"]
+        if alt is not None:
+            if alt >= 30.0:
+                fr["quality_flag"] = "good"
+            elif alt >= 20.0:
+                fr["quality_flag"] = "warn"
+            else:
+                fr["quality_flag"] = "low"
+        elif am is not None:
+            if am <= 2.0:
+                fr["quality_flag"] = "good"
+            elif am <= 2.9:
+                fr["quality_flag"] = "warn"
+            else:
+                fr["quality_flag"] = "low"
+
+    # Ordenar cronológicamente
+    frames.sort(key=lambda f: (f["timestamp_epoch"] or 0.0, f["filename"]))
+
+    active_frames = [f for f in frames if f["bucket"] == "active"]
+    timed_active = [f for f in active_frames if f["dt_start"] is not None]
+    start_dt = timed_active[0]["dt_start"] if timed_active else None
+    end_dt = (timed_active[-1]["dt_end"] or timed_active[-1]["dt_start"]) if timed_active else None
+    duration_hours = (
+        round((end_dt - start_dt).total_seconds() / 3600.0, 2)
+        if (start_dt is not None and end_dt is not None)
+        else None
+    )
+
+    alts = [f["alt_deg"] for f in active_frames if f["alt_deg"] is not None]
+    ams = [f["airmass"] for f in active_frames if f["airmass"] is not None]
+    low_alt_files = [f["filename"] for f in active_frames if f["quality_flag"] == "low"]
+
+    # Limpiar objetos datetime antes de serializar a JSON
+    public_frames = []
+    for f in frames:
+        public_frames.append({
+            "filename": f["filename"],
+            "bucket": f["bucket"],
+            "time_utc": f["time_utc"],
+            "date_utc": f["date_utc"],
+            "timestamp_epoch": f["timestamp_epoch"],
+            "exposure_sec": f["exposure_sec"],
+            "alt_deg": f["alt_deg"],
+            "az_deg": f["az_deg"],
+            "airmass": f["airmass"],
+            "quality_flag": f["quality_flag"],
+        })
+
+    summary = {
+        "obs_date_utc": start_dt.strftime("%Y-%m-%d") if start_dt else None,
+        "start_utc": start_dt.strftime("%H:%M:%S") if start_dt else None,
+        "end_utc": end_dt.strftime("%H:%M:%S") if end_dt else None,
+        "duration_hours": duration_hours,
+        "exposure_sec": exposure_sec,
+        "observatory": observatory,
+        "weather_score": weather_score,
+        "start_alt_deg": active_frames[0]["alt_deg"] if active_frames else None,
+        "end_alt_deg": active_frames[-1]["alt_deg"] if active_frames else None,
+        "min_alt_deg": min(alts) if alts else None,
+        "max_alt_deg": max(alts) if alts else None,
+        "start_airmass": active_frames[0]["airmass"] if active_frames else None,
+        "end_airmass": active_frames[-1]["airmass"] if active_frames else None,
+        "max_airmass": max(ams) if ams else None,
+        "low_alt_count": len(low_alt_files),
+        "low_alt_files": low_alt_files,
+        "total_active": len(active_frames),
+        "total_removed": len(frames) - len(active_frames),
+    }
+
+    return {"summary": summary, "frames": public_frames}

@@ -147,11 +147,154 @@
     }
   }
 
+  function drawAltitudeChart(frames) {
+    const wrap = $("altitudeChartWrap");
+    const canvas = $("altitudeCanvas");
+    if (!wrap || !canvas) return;
+    const pts = (frames || []).filter((f) => f.alt_deg !== null && f.timestamp_epoch !== null);
+    if (pts.length < 2) {
+      wrap.classList.add("hidden");
+      return;
+    }
+    wrap.classList.remove("hidden");
+    const ctx = canvas.getContext("2d");
+    const W = canvas.width;
+    const H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = "#060913";
+    ctx.fillRect(0, 0, W, H);
+
+    const padL = 44, padR = 16, padT = 16, padB = 26;
+    const tMin = Math.min(...pts.map((p) => p.timestamp_epoch));
+    const tMax = Math.max(...pts.map((p) => p.timestamp_epoch));
+    const tSpan = tMax - tMin || 1;
+    const maxAlt = Math.max(60, Math.ceil(Math.max(...pts.map((p) => p.alt_deg)) / 10) * 10);
+    const minAlt = Math.max(0, Math.min(10, Math.floor(Math.min(...pts.map((p) => p.alt_deg)) / 10) * 10));
+    const aSpan = maxAlt - minAlt || 1;
+
+    const toX = (t) => padL + ((t - tMin) / tSpan) * (W - padL - padR);
+    const toY = (a) => H - padB - ((a - minAlt) / aSpan) * (H - padT - padB);
+
+    // Líneas guía en 30° (buena) y 20° (baja)
+    [
+      { deg: 30, color: "rgba(34, 197, 94, 0.5)", label: "30° ideal" },
+      { deg: 20, color: "rgba(239, 68, 68, 0.65)", label: "20° baja" },
+    ].forEach(({ deg, color, label }) => {
+      if (deg >= minAlt && deg <= maxAlt) {
+        const y = toY(deg);
+        ctx.strokeStyle = color;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(W - padR, y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = color;
+        ctx.font = "10px Segoe UI";
+        ctx.textAlign = "right";
+        ctx.fillText(label, W - padR - 4, y - 3);
+      }
+    });
+
+    // Eje Y
+    ctx.strokeStyle = "#2a375f";
+    ctx.beginPath();
+    ctx.moveTo(padL, padT);
+    ctx.lineTo(padL, H - padB);
+    ctx.lineTo(W - padR, H - padB);
+    ctx.stroke();
+    ctx.fillStyle = "#94a3c8";
+    ctx.font = "10px Segoe UI";
+    ctx.textAlign = "right";
+    ctx.fillText(`${maxAlt}°`, padL - 6, padT + 4);
+    ctx.fillText(`${minAlt}°`, padL - 6, H - padB + 3);
+    ctx.textAlign = "left";
+    ctx.fillText(pts[0].time_utc ? `${pts[0].time_utc.slice(0, 5)} UT` : "", padL, H - 8);
+    ctx.textAlign = "right";
+    ctx.fillText(pts[pts.length - 1].time_utc ? `${pts[pts.length - 1].time_utc.slice(0, 5)} UT` : "", W - padR, H - 8);
+    ctx.textAlign = "center";
+    ctx.fillText("Altura del objeto sobre el horizonte (°) vs. Hora UT", (padL + W - padR) / 2, H - 8);
+
+    // Puntos de cada fotografía
+    pts.forEach((p) => {
+      const x = toX(p.timestamp_epoch);
+      const y = toY(p.alt_deg);
+      ctx.beginPath();
+      if (p.bucket === "removed") {
+        ctx.fillStyle = "rgba(148, 163, 200, 0.35)";
+      } else if (p.quality_flag === "good") {
+        ctx.fillStyle = "#22c55e";
+      } else if (p.quality_flag === "warn") {
+        ctx.fillStyle = "#f59e0b";
+      } else {
+        ctx.fillStyle = "#ef4444";
+      }
+      ctx.arc(x, y, p.bucket === "removed" ? 2.5 : 4, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
   async function loadFitsGrid(sessionId) {
-    const data = await apiJson(`/api/sessions/${sessionId}/fits`);
+    const [data, tel] = await Promise.all([
+      apiJson(`/api/sessions/${sessionId}/fits`),
+      apiJson(`/api/sessions/${sessionId}/fits/telemetry`).catch(() => null),
+    ]);
     state.activeFitsList = data.active;
     $("fitsCleanupCard").classList.remove("hidden");
     $("fitsCountSummary").textContent = `${data.total_active} activas · ${data.total_removed} descartadas en Bad Images`;
+
+    const frameMap = {};
+    if (tel && tel.frames) {
+      tel.frames.forEach((f) => (frameMap[f.filename] = f));
+    }
+
+    const banner = $("fitsTelemetryBanner");
+    if (banner && tel && tel.summary) {
+      const s = tel.summary;
+      const parts = [];
+      if (s.start_utc && s.end_utc) {
+        parts.push(`<strong>🕒 ${s.start_utc.slice(0, 5)} → ${s.end_utc.slice(0, 5)} UT</strong>${s.duration_hours != null ? ` (${s.duration_hours} h)` : ""}`);
+      }
+      if (s.exposure_sec != null) parts.push(`Exp: <strong>${s.exposure_sec} s</strong>`);
+      if (s.start_alt_deg != null && s.end_alt_deg != null) {
+        parts.push(`Altura: <strong>${s.start_alt_deg}° → ${s.end_alt_deg}°</strong> (mín ${s.min_alt_deg}°)`);
+      }
+      if (s.start_airmass != null && s.end_airmass != null) {
+        parts.push(`Airmass: <strong>${s.start_airmass} → ${s.end_airmass}</strong>`);
+      }
+      if (s.weather_score != null) {
+        parts.push(`Cielo (WEATHER): <strong>${s.weather_score}/100</strong>`);
+      }
+      const lowBtn = s.low_alt_count > 0
+        ? `<button type="button" class="btn danger small" id="discardLowAltBtn">Descartar tomas &lt; 20° (${s.low_alt_count})</button>`
+        : "";
+      banner.classList.remove("hidden");
+      banner.classList.toggle("has-low", s.low_alt_count > 0);
+      banner.innerHTML = `<div>${parts.join(" · ") || "Sin metadatos horarios en las cabeceras FITS."}</div>${lowBtn}`;
+
+      if (s.obs_date_utc && $("obsDateInput") && !$("obsDateInput").value.trim()) {
+        $("obsDateInput").value = s.obs_date_utc;
+      }
+
+      const btnLow = $("discardLowAltBtn");
+      if (btnLow) {
+        btnLow.addEventListener("click", async () => {
+          if (!confirm(`¿Mover ${s.low_alt_count} toma(s) con altura inferior a 20° a 'Bad Images'? (Podrás restaurarlas cuando quieras).`)) return;
+          await apiJson(`/api/sessions/${sessionId}/fits/discard-batch`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ filenames: s.low_alt_files }),
+          });
+          toast(`${s.low_alt_count} toma(s) bajas movidas a 'Bad Images'.`, "success");
+          await loadFitsGrid(sessionId);
+        });
+      }
+      drawAltitudeChart(tel.frames);
+    } else if (banner) {
+      banner.classList.add("hidden");
+      if ($("altitudeChartWrap")) $("altitudeChartWrap").classList.add("hidden");
+    }
+
     const grid = $("fitsGrid");
     grid.innerHTML = "";
     const cmap = $("cleanupColormapSelect") ? $("cleanupColormapSelect").value : "viridis";
@@ -164,11 +307,19 @@
       const overlay = bucket === "removed"
         ? `<div class="discard-overlay"><span class="x-mark">✕</span><span class="x-label">DESCARTADA</span></div>`
         : "";
+      const fm = frameMap[name];
+      const timeLabel = fm && fm.time_utc ? `${fm.time_utc.slice(0, 5)} UT` : "";
+      const altIcon = fm ? (fm.quality_flag === "good" ? "🟢" : (fm.quality_flag === "warn" ? "🟡" : (fm.quality_flag === "low" ? "🔴" : ""))) : "";
+      const altPill = fm && fm.alt_deg != null
+        ? `<span class="alt-pill ${fm.quality_flag}" title="Altura sobre el horizonte y masa de aire (airmass)">${altIcon} ${fm.alt_deg}°${fm.airmass != null ? ` · ${fm.airmass}` : ""}</span>`
+        : "";
+      const metaRow = (timeLabel || altPill) ? `<div class="fits-meta"><span>${timeLabel}</span>${altPill}</div>` : "";
       tile.innerHTML = `
         <div class="fits-thumb-wrap">
           <img loading="lazy" src="${thumbUrl}" alt="${name}" title="Clic para ampliar" />
           ${overlay}
         </div>
+        ${metaRow}
         <div class="fname" title="${name}">${name}</div>
         <button class="btn small ${bucket === "removed" ? "secondary" : "danger"}">${bucket === "removed" ? "Restaurar" : "Descartar"}</button>
       `;

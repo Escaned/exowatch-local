@@ -136,6 +136,18 @@ def _connect() -> sqlite3.Connection:
     conn.execute("PRAGMA busy_timeout = 5000;")
     conn.execute("PRAGMA foreign_keys = ON;")
     conn.executescript(SCHEMA_SQL)
+    # Migración suave para columnas de telemetría atmosférica/horaria
+    existing_cols = {
+        r[1] for r in conn.execute("PRAGMA table_info(observations);").fetchall()
+    }
+    for col_name, col_type in (
+        ("obs_start_utc", "TEXT DEFAULT ''"),
+        ("obs_end_utc", "TEXT DEFAULT ''"),
+        ("min_alt_deg", "REAL"),
+        ("max_airmass", "REAL"),
+    ):
+        if col_name not in existing_cols:
+            conn.execute(f"ALTER TABLE observations ADD COLUMN {col_name} {col_type};")
     return conn
 
 
