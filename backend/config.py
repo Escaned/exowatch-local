@@ -102,6 +102,8 @@ def get_aavso_runtime_config() -> dict[str, Any]:
     settings = load_settings()
     aavso = settings.get("aavso", {})
     token = os.getenv("AAVSO_API_TOKEN", "").strip()
+    aavso_username = os.getenv("AAVSO_USERNAME", "").strip()
+    aavso_password = os.getenv("AAVSO_PASSWORD", "").strip()
     return {
         "mode": aavso.get("mode", "exosite_assisted"),
         "observer_name": os.getenv("AAVSO_OBSERVER_NAME", "").strip(),
@@ -112,6 +114,9 @@ def get_aavso_runtime_config() -> dict[str, Any]:
         "api_token": token,
         "api_token_configured": bool(token),
         "api_token_masked": (f"{token[:4]}…{token[-4:]}" if len(token) > 8 else ("••••" if token else "")),
+        "aavso_username": aavso_username,
+        "aavso_password": aavso_password,
+        "aavso_password_configured": bool(aavso_password),
         "api_dry_run": _parse_bool(os.getenv("AAVSO_API_DRY_RUN"), default=bool(aavso.get("api_dry_run", True))),
         "exosite_login_url": os.getenv("AAVSO_EXOSITE_LOGIN_URL", aavso.get("exosite_login_url", "https://app.aavso.org/accounts/login/")),
         "exosite_submit_url": os.getenv("AAVSO_EXOSITE_SUBMIT_URL", aavso.get("exosite_submit_url", "https://app.aavso.org/exosite/submit")),

@@ -258,39 +258,116 @@ def launch_exosite_assisted_upload(session: dict[str, Any]) -> dict[str, Any]:
             "timestamp": now_iso(),
         }
 
-    # Lanzamiento en navegador visible para que el usuario inicie sesión y pulse Confirmar/Enviar.
+    # Lanzamiento en navegador visible con perfil persistente para recordar cookies/sesión.
     try:
         import threading
 
+        from backend.config import DATA_DIR
+
+        profile_dir = DATA_DIR / "playwright_profile"
+        profile_dir.mkdir(parents=True, exist_ok=True)
+        username = cfg.get("aavso_username", "")
+        password = cfg.get("aavso_password", "")
+        submit_url = cfg["exosite_submit_url"]
+
+        def _has_captcha(page: Any) -> bool:
+            selectors = [
+                "iframe[src*='recaptcha']",
+                "iframe[src*='hcaptcha']",
+                "iframe[src*='turnstile']",
+                ".g-recaptcha",
+                ".h-captcha",
+                ".cf-turnstile",
+            ]
+            for sel in selectors:
+                try:
+                    if page.locator(sel).count() > 0:
+                        return True
+                except Exception:
+                    continue
+            return False
+
+        def _try_autofill_login(page: Any) -> None:
+            if not (username and password):
+                return
+            try:
+                pw_input = page.locator("input[type='password']")
+                if pw_input.count() == 0 or not pw_input.first.is_visible():
+                    return
+                user_selectors = [
+                    "input[name='username']",
+                    "input[name='login']",
+                    "input[type='email']",
+                    "input[name*='user' i]",
+                    "input[type='text']",
+                ]
+                for sel in user_selectors:
+                    loc = page.locator(sel)
+                    if loc.count() > 0 and loc.first.is_visible():
+                        loc.first.fill(username)
+                        break
+                pw_input.first.fill(password)
+
+                # Respetar cualquier CAPTCHA o verificación anti-bot: dejar que el usuario lo complete.
+                if _has_captcha(page):
+                    return
+
+                submit_btn = page.locator(
+                    "button[type='submit'], input[type='submit'], button:has-text('Log in'), button:has-text('Sign in')"
+                )
+                if submit_btn.count() > 0 and submit_btn.first.is_visible():
+                    submit_btn.first.click()
+                    try:
+                        page.wait_for_load_state("domcontentloaded", timeout=15_000)
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+
+        def _preload_report(page: Any) -> None:
+            try:
+                file_inputs = page.locator("input[type='file']")
+                if report_path and file_inputs.count() > 0:
+                    file_inputs.first.set_input_files(report_path)
+            except Exception:
+                pass
+
         def _open_browser() -> None:
             with sync_playwright() as p:
-                browser = p.chromium.launch(headless=False)
-                context = browser.new_context()
-                page = context.new_page()
-                page.goto(cfg["exosite_submit_url"], wait_until="domcontentloaded", timeout=30_000)
-                # Si el usuario ya está autenticado y existe un input file, pre-cargar el reporte.
+                context = p.chromium.launch_persistent_context(
+                    user_data_dir=str(profile_dir),
+                    headless=False,
+                )
+                page = context.pages[0] if context.pages else context.new_page()
+                page.goto(submit_url, wait_until="domcontentloaded", timeout=30_000)
+                _try_autofill_login(page)
+                # Si tras el login volvió a otra página distinta de submit, navegar de nuevo.
                 try:
-                    file_inputs = page.locator("input[type='file']")
-                    if report_path and file_inputs.count() > 0:
-                        file_inputs.first.set_input_files(report_path)
+                    if "exosite/submit" not in page.url and page.locator("input[type='password']").count() == 0:
+                        page.goto(submit_url, wait_until="domcontentloaded", timeout=20_000)
                 except Exception:
                     pass
+                _preload_report(page)
                 # Mantener el navegador abierto hasta que el usuario lo cierre manualmente.
                 try:
                     page.wait_for_event("close", timeout=0)
                 except Exception:
                     pass
-                browser.close()
+                context.close()
 
         threading.Thread(target=_open_browser, daemon=True).start()
         return {
             "ok": True,
             "mode": "exosite_assisted",
             "package": pkg,
-            "exosite_url": cfg["exosite_submit_url"],
+            "exosite_url": submit_url,
+            "autofill_enabled": bool(username and password),
+            "persistent_profile": str(profile_dir),
             "message": (
-                "Navegador abierto en AAVSO ExoSite. Inicia sesión si se te solicita, "
-                "verifica los archivos adjuntos (reporte + FOV) y pulsa Enviar manualmente."
+                "Navegador persistente abierto en AAVSO ExoSite con tus credenciales preparadas. "
+                "Si aparece un CAPTCHA o 2FA, complétalo tú, verifica los adjuntos y pulsa Enviar."
+                if (username and password)
+                else "Navegador persistente abierto en AAVSO ExoSite. Inicia sesión (se guardarán tus cookies localmente), verifica los adjuntos y pulsa Enviar."
             ),
             "timestamp": now_iso(),
         }

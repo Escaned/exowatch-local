@@ -257,6 +257,8 @@ window.ReviewPanel = (() => {
 
     submitBtn.disabled = !approved;
     zipBtn.disabled = !approved;
+    const extBtn = document.getElementById("openExternalBrowserBtn");
+    if (extBtn) extBtn.disabled = !approved;
 
     const defaultName = (window.AppUserProfile && window.AppUserProfile.observer_name) || "";
     const reviewerInput = document.getElementById("reviewerNameInput");

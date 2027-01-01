@@ -753,6 +753,22 @@
     window.location.href = `/api/sessions/${state.activeSession.id}/aavso/package/download`;
   });
 
+  if ($("openExternalBrowserBtn")) {
+    $("openExternalBrowserBtn").addEventListener("click", async () => {
+      if (!state.activeSession) return;
+      try {
+        const res = await apiJson(`/api/sessions/${state.activeSession.id}/aavso/open-external`, {
+          method: "POST",
+        });
+        $("submitOutput").textContent = JSON.stringify(res, null, 2);
+        toast(res.message, "success");
+      } catch (err) {
+        $("submitOutput").textContent = `ERROR: ${err.message}`;
+        toast(err.message, "error");
+      }
+    });
+  }
+
   $("generateCertBtn").addEventListener("click", async () => {
     if (!state.activeSession) return toast("Activa primero una sesión.", "error");
     try {
@@ -842,6 +858,12 @@
       $("tokenStatusLabel").textContent = config.api_token_configured
         ? `(Configurado: ${config.api_token_masked})`
         : "(Sin token configurado)";
+      if ($("cfgAavsoUsername")) $("cfgAavsoUsername").value = config.aavso_username || "";
+      if ($("aavsoPwStatusLabel")) {
+        $("aavsoPwStatusLabel").textContent = config.aavso_password_configured
+          ? "(Guardada)"
+          : "(Sin guardar)";
+      }
       $("submitModeSelect").value = config.mode || "exosite_assisted";
       $("submitDryRunToggle").checked = Boolean(config.api_dry_run);
       applyDefaultUserProfileToForms(false);
@@ -864,6 +886,9 @@
       };
       const newToken = $("cfgApiToken").value.trim();
       if (newToken) payload.api_token = newToken;
+      if ($("cfgAavsoUsername")) payload.aavso_username = $("cfgAavsoUsername").value.trim();
+      const newPw = $("cfgAavsoPassword") ? $("cfgAavsoPassword").value : "";
+      if (newPw) payload.aavso_password = newPw;
 
       await apiJson("/api/aavso/config", {
         method: "PUT",
@@ -871,6 +896,7 @@
         body: JSON.stringify(payload),
       });
       $("cfgApiToken").value = "";
+      if ($("cfgAavsoPassword")) $("cfgAavsoPassword").value = "";
       await loadAavsoConfig();
       applyDefaultUserProfileToForms(true);
       toast("Configuración de AAVSO guardada.", "success");

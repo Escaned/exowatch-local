@@ -328,6 +328,7 @@
             </label>
             <div class="actions">
               <button type="button" class="btn primary" id="submitAavsoBtn" disabled>Enviar / Preparar para AAVSO</button>
+              <button type="button" class="btn secondary" id="openExternalBrowserBtn" disabled>Abrir en mi navegador</button>
               <button type="button" class="btn secondary" id="downloadZipBtn" disabled>Descargar Paquete ZIP</button>
             </div>
           </div>
@@ -567,6 +568,14 @@
             <label>AAVSO API Token <span id="tokenStatusLabel" class="muted"></span>
               <input type="password" id="cfgApiToken" autocomplete="new-password" placeholder="Pega tu nuevo token para guardar o actualizar" />
             </label>
+            <div class="row-2">
+              <label>Usuario AAVSO (ExoSite, opcional)
+                <input type="text" id="cfgAavsoUsername" autocomplete="username" placeholder="Tu usuario o email de AAVSO" />
+              </label>
+              <label>Contraseña AAVSO (ExoSite, opcional) <span id="aavsoPwStatusLabel" class="muted"></span>
+                <input type="password" id="cfgAavsoPassword" autocomplete="new-password" placeholder="Solo se guarda en .env local" />
+              </label>
+            </div>
             <label class="toggle-label">
               <input type="checkbox" id="cfgDryRun" />
               Mantener REST API en modo <code>dry_run</code> (recomendado hasta que AAVSO abra POST público)
@@ -622,9 +631,9 @@
   </main>
 
   <script src="/static/js/fits_viewer.js?v=2"></script>
-  <script src="/static/js/review_panel.js?v=16"></script>
+  <script src="/static/js/review_panel.js?v=19"></script>
   <script src="/static/js/science_panel.js?v=18"></script>
   <script src="/static/js/history_panel.js?v=18"></script>
-  <script src="/static/js/app.js?v=18"></script>
+  <script src="/static/js/app.js?v=19"></script>
 </body>
 </html>

@@ -70,6 +70,8 @@ class AAVSOConfigUpdateRequest(BaseModel):
     api_base_url: str | None = None
     api_submit_path: str | None = None
     api_token: str | None = None
+    aavso_username: str | None = None
+    aavso_password: str | None = None
     api_dry_run: bool | None = None
     exosite_submit_url: str | None = None
     exosite_login_url: str | None = None

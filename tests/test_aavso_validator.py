@@ -155,6 +155,37 @@ def test_observer_name_and_code_config_persistence(tmp_path: Path, monkeypatch):
     assert res_get.json()["config"]["primary_obscode"] == "ZRE"
 
 
+def test_exosite_credentials_saved_and_password_never_exposed(tmp_path: Path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import backend.config as cfg
+    from backend.main import app
+
+    tmp_env = tmp_path / ".env"
+    monkeypatch.setattr(cfg, "ENV_PATH", tmp_env)
+    monkeypatch.delenv("AAVSO_USERNAME", raising=False)
+    monkeypatch.delenv("AAVSO_PASSWORD", raising=False)
+
+    client = TestClient(app)
+    res_put = client.put(
+        "/api/aavso/config",
+        json={"aavso_username": "mi_usuario", "aavso_password": "mi_password_secreto"},
+    )
+    assert res_put.status_code == 200
+    put_cfg = res_put.json()["config"]
+    assert put_cfg["aavso_username"] == "mi_usuario"
+    assert put_cfg["aavso_password_configured"] is True
+    assert "aavso_password" not in put_cfg
+
+    res_get = client.get("/api/aavso/config")
+    assert res_get.status_code == 200
+    get_cfg = res_get.json()["config"]
+    assert get_cfg["aavso_username"] == "mi_usuario"
+    assert get_cfg["aavso_password_configured"] is True
+    assert "aavso_password" not in get_cfg
+    assert "mi_password_secreto" not in res_get.text
+
+
 def test_science_profile_helpers_and_comparison(tmp_path: Path):
     from backend.services.nasa_archive import (
         classify_exoplanet,

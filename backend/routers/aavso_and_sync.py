@@ -36,6 +36,7 @@ router = APIRouter(prefix="/api", tags=["aavso-and-sync"])
 def _public_aavso_config() -> dict:
     cfg = get_aavso_runtime_config()
     cfg.pop("api_token", None)
+    cfg.pop("aavso_password", None)
     return cfg
 
 
@@ -76,6 +77,10 @@ def api_update_aavso_config(body: AAVSOConfigUpdateRequest):
         env_patch["AAVSO_SECONDARY_OBSCODES"] = body.secondary_obscodes.strip()
     if body.api_token is not None:
         env_patch["AAVSO_API_TOKEN"] = body.api_token.strip()
+    if body.aavso_username is not None:
+        env_patch["AAVSO_USERNAME"] = body.aavso_username.strip()
+    if body.aavso_password is not None:
+        env_patch["AAVSO_PASSWORD"] = body.aavso_password.strip()
 
     if settings_patch:
         save_settings({"aavso": settings_patch})
@@ -100,6 +105,41 @@ def api_build_aavso_package(session_id: str):
         raise HTTPException(status_code=403, detail=str(exc))
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.post("/sessions/{session_id}/aavso/open-external")
+def api_open_exosite_external(session_id: str):
+    """Abre AAVSO ExoSite en el navegador habitual del usuario y selecciona el ZIP generado."""
+    import subprocess
+    import webbrowser
+
+    try:
+        session = get_session(session_id)
+        pkg = build_exosite_package(session)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+    cfg = get_aavso_runtime_config()
+    submit_url = cfg["exosite_submit_url"]
+    zip_path = pkg.get("zip_path", "")
+    try:
+        webbrowser.open(submit_url)
+    except Exception:
+        pass
+    try:
+        if zip_path and Path(zip_path).is_file():
+            subprocess.Popen(["explorer", f"/select,{zip_path}"])
+    except Exception:
+        pass
+    return {
+        "ok": True,
+        "mode": "external_browser",
+        "exosite_url": submit_url,
+        "package": pkg,
+        "message": "Abierto AAVSO ExoSite en tu navegador habitual y la carpeta con el paquete ZIP listo para subir.",
+    }
 
 
 @router.get("/sessions/{session_id}/aavso/package/download")
